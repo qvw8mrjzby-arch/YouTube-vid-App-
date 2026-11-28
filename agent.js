@@ -5,7 +5,7 @@
 const S = window.SOG; if (!S) return;
 const { $, esc, uid, clamp, fmtShort, fmtMB, sleep, isIOS, toast, svg } = S;
 const AIKEY = 'sogcut.ai';
-const CFG = Object.assign({ key: '', model: 'claude-sonnet-5-5', ytKey: '', handle: '', about: '', insights: null, count: 5, len: 30, hook: true, look: 'gym' }, (() => { try { return JSON.parse(localStorage.getItem(AIKEY)) || {}; } catch (e) { return {}; } })());
+const CFG = Object.assign({ provider: 'gemini', gKey: '', gModel: '', gModels: [], key: '', model: 'claude-sonnet-5-5', ytKey: '', handle: '', about: '', insights: null, count: 5, len: 30, hook: true, subs: true, look: 'gym' }, (() => { try { return JSON.parse(localStorage.getItem(AIKEY)) || {}; } catch (e) { return {}; } })());
 const save = () => { try { localStorage.setItem(AIKEY, JSON.stringify(CFG)); } catch (e) {} };
 const MODELS = [['claude-sonnet-5-5', 'Sonnet 5.5 · beste Auswahl'], ['claude-haiku-5-5', 'Haiku 5.5 · günstiger']];
 let running = null, logLines = [], lastPct = 0, results = [];
@@ -65,16 +65,64 @@ async function claude(content, system, maxTokens = 1800) {
   }
   return (j.content || []).filter(c => c.type === 'text').map(c => c.text).join('');
 }
+/* ================= GEMINI ================= */
+const GAPI = 'https://generativelanguage.googleapis.com/v1beta/';
+function gErr(r, j) {
+  const m = j && j.error && j.error.message || r.statusText;
+  if (r.status === 400 && /API key/i.test(m)) return new Error('Google-Schlüssel ungültig');
+  if (r.status === 403) return new Error('Gemini-API für diesen Schlüssel nicht freigeschaltet');
+  if (r.status === 429) return new Error('Gemini-Limit erreicht – kurz warten oder ein anderes Modell wählen');
+  if (r.status === 404) return new Error('Modell nicht verfügbar – in Social & KI ein anderes wählen');
+  return new Error('Gemini-Fehler: ' + m);
+}
+async function listGemini() {
+  const r = await fetch(GAPI + 'models?pageSize=200&key=' + encodeURIComponent(CFG.gKey)); const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw gErr(r, j);
+  const ver = n => { const m = /gemini-(\d+(?:\.\d+)?)/.exec(n); return m ? +m[1] : 0; };
+  const list = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent') && /gemini/.test(m.name) && !/(image|tts|embed|live|native-audio|aqa|robotics|computer|learnlm|gemma)/.test(m.name))
+    .map(m => ({ id: m.name.replace('models/', ''), label: m.displayName || m.name.replace('models/', ''), v: ver(m.name), flash: /flash/.test(m.name), lite: /lite/.test(m.name), pro: /pro/.test(m.name), prev: /preview|exp/.test(m.name) }))
+    .sort((a, b) => b.v - a.v || (a.prev - b.prev) || (b.flash - a.flash) || (a.lite - b.lite));
+  CFG.gModels = list.slice(0, 12).map(m => [m.id, m.label]);
+  if (!CFG.gModel || !list.some(m => m.id === CFG.gModel)) { const d = list.find(m => m.flash && !m.lite && !m.prev) || list.find(m => m.flash && !m.lite) || list[0]; CFG.gModel = d ? d.id : ''; }
+  save(); return list;
+}
+async function gemini(parts, json = true, maxTokens = 8192) {
+  if (!CFG.gKey) throw new Error('Kein Google-Schlüssel');
+  if (!CFG.gModel) await listGemini();
+  const r = await fetch(GAPI + 'models/' + encodeURIComponent(CFG.gModel) + ':generateContent?key=' + encodeURIComponent(CFG.gKey), {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { temperature: 0.5, maxOutputTokens: maxTokens, ...(json ? { responseMimeType: 'application/json' } : {}) } })
+  });
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw gErr(r, j);
+  const c = j.candidates && j.candidates[0];
+  if (!c) throw new Error('Gemini hat nichts geantwortet' + (j.promptFeedback && j.promptFeedback.blockReason ? ' (' + j.promptFeedback.blockReason + ')' : ''));
+  return ((c.content && c.content.parts) || []).map(p => p.text || '').join('');
+}
+const aiOn = () => (CFG.provider === 'gemini' && CFG.gKey) || (CFG.provider === 'claude' && CFG.key);
+const aiName = () => CFG.provider === 'gemini' ? 'Gemini' : 'Claude';
+async function askText(prompt) { return CFG.provider === 'gemini' ? gemini([{ text: prompt }], false, 1200) : claude([{ type: 'text', text: prompt }], 'Du bist ein nüchterner YouTube-Analyst. Kurz, konkret, Deutsch.', 900); }
+/* Tonspur als kleine WAV für Gemini (Mono, Abtastrate passend zur Länge) */
+function wavFromBuffer(buf, dur) {
+  const src = buf.getChannelData(0), inRate = buf.sampleRate;
+  const rate = Math.round(clamp(40e6 / 2 / Math.max(1, dur), 6000, 16000)), n = Math.floor(src.length * rate / inRate);
+  const out = new DataView(new ArrayBuffer(44 + n * 2)), w = (o, s2) => { for (let i = 0; i < s2.length; i++) out.setUint8(o + i, s2.charCodeAt(i)); };
+  w(0, 'RIFF'); out.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, 1, true);
+  out.setUint32(24, rate, true); out.setUint32(28, rate * 2, true); out.setUint16(32, 2, true); out.setUint16(34, 16, true); w(36, 'data'); out.setUint32(40, n * 2, true);
+  const k = inRate / rate;
+  for (let i = 0; i < n; i++) { const a = Math.floor(i * k), b = Math.min(src.length, Math.floor((i + 1) * k)); let sum = 0; for (let j = a; j < b; j++) sum += src[j]; const v = clamp(b > a ? sum / (b - a) : src[a] || 0, -1, 1); out.setInt16(44 + i * 2, v * 32767, true); }
+  return new Uint8Array(out.buffer);
+}
+function b64(u8) { let s2 = ''; const CH = 0x8000; for (let i = 0; i < u8.length; i += CH) s2 += String.fromCharCode.apply(null, u8.subarray(i, i + CH)); return btoa(s2); }
 function parseJSON(txt) { const a = txt.indexOf('{'), b = txt.lastIndexOf('}'); if (a < 0 || b < a) throw new Error('Antwort ohne JSON'); return JSON.parse(txt.slice(a, b + 1)); }
 
 /* ================= YOUTUBE KANAL ================= */
 function isoDur(d) { const m = /P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(d || '') || []; return (+m[1] || 0) * 86400 + (+m[2] || 0) * 3600 + (+m[3] || 0) * 60 + (+m[4] || 0); }
 async function yt(path) {
-  const r = await fetch('https://www.googleapis.com/youtube/v3/' + path + '&key=' + encodeURIComponent(CFG.ytKey));
+  const r = await fetch('https://www.googleapis.com/youtube/v3/' + path + '&key=' + encodeURIComponent(CFG.ytKey || CFG.gKey));
   const j = await r.json(); if (!r.ok) throw new Error(j && j.error && j.error.message || 'YouTube-Fehler'); return j;
 }
 async function analyzeChannel() {
-  if (!CFG.ytKey) return toast('Erst den YouTube-Schlüssel eintragen');
+  if (!CFG.ytKey && !CFG.gKey) return toast('Erst den Google-Schlüssel eintragen (Social & KI → KI)');
   let h = CFG.handle.trim(); const m = h.match(/@[\w.\-]+/); h = m ? m[0] : (h.startsWith('@') ? h : '@' + h);
   if (h.length < 2) return toast('Kanal-Handle eintragen, z. B. @deinkanal');
   const btn = $('#ytGo'); btn.disabled = true; btn.textContent = 'Lädt …';
@@ -90,10 +138,10 @@ async function analyzeChannel() {
     vids.sort((a, b) => b.views - a.views);
     CFG.insights = { channel: c.snippet.title, handle: h, subs: +c.statistics.subscriberCount || 0, fetched: Date.now(), top: vids.slice(0, 12), count: vids.length, summary: CFG.insights && CFG.insights.handle === h ? CFG.insights.summary : '' };
     save(); render(); toast(vids.length + ' Videos von ' + c.snippet.title + ' geladen');
-    if (CFG.key && vids.length) {
-      $('#ytSum').textContent = 'Claude wertet aus …';
+    if (aiOn() && vids.length) {
+      $('#ytSum').textContent = aiName() + ' wertet aus …';
       const rows = vids.slice(0, 15).concat(vids.slice(-5)).map(v => `${v.title} | ${v.views} Aufrufe | ${v.likes} Likes | ${v.short ? 'Short' : 'Video ' + fmtShort(v.dur)} | ${v.date.slice(0, 10)}`).join('\n');
-      const txt = await claude([{ type: 'text', text: `Kanal: ${c.snippet.title} (${CFG.insights.subs} Abonnenten). Die erfolgreichsten 15 und die schwächsten 5 der letzten ${vids.length} Uploads:\n${rows}\n\nWas funktioniert bei diesem Kanal am besten? Gib 4 knappe Punkte auf Deutsch (Themen, Formate, Titel-Muster, Länge), nur aus diesen Daten abgeleitet, nichts erfinden. Danach eine Zeile "Für Clips:" mit dem wichtigsten Tipp, welche Momente aus langen Videos als Short funktionieren könnten.` }], 'Du bist ein nüchterner YouTube-Analyst. Kurz, konkret, Deutsch.', 700);
+      const txt = await askText(`Kanal: ${c.snippet.title} (${CFG.insights.subs} Abonnenten). Die erfolgreichsten 15 und die schwächsten 5 der letzten ${vids.length} Uploads:\n${rows}\n\nWas funktioniert bei diesem Kanal am besten? Gib 4 knappe Punkte auf Deutsch (Themen, Formate, Titel-Muster, Länge), nur aus diesen Daten abgeleitet, nichts erfinden. Danach eine Zeile "Für Clips:" mit dem wichtigsten Tipp, welche Momente aus langen Videos als Short funktionieren könnten.`);
       CFG.insights.summary = txt.trim(); save(); render();
     }
   } catch (e) { toast(e.message, 5000); }
@@ -104,22 +152,23 @@ async function analyzeChannel() {
 async function audioLoudness(s, dur) {
   if (s.size > (isIOS ? 700 : 2500) * 1048576) { log('Video sehr groß – Ton-Analyse übersprungen, nur Bild'); return null; }
   try {
-    const oc = new OfflineAudioContext(1, 1, 8000);
+    const oc = new OfflineAudioContext(1, 1, 16000);
     const b = await oc.decodeAudioData(await s.file.arrayBuffer());
     const L = b.getChannelData(0), sr = b.sampleRate, hop = Math.round(sr / 2), n = Math.ceil(dur * 2), out = new Float32Array(n);
-    for (let i = 0; i < n; i++) { let e = 0, c = 0; for (let j = i * hop; j < Math.min(L.length, (i + 1) * hop); j += 2) { e += L[j] * L[j]; c++; } out[i] = c ? Math.sqrt(e / c) : 0; }
-    return out;
+    for (let i = 0; i < n; i++) { let e = 0, c = 0; for (let j = i * hop; j < Math.min(L.length, (i + 1) * hop); j += 4) { e += L[j] * L[j]; c++; } out[i] = c ? Math.sqrt(e / c) : 0; }
+    out.buf = b; return out;
   } catch (e) { log('Kein Ton gefunden – Auswahl nur nach Bild'); return null; }
 }
 async function seekTo(v, tt) {
   return new Promise(r => { const to = setTimeout(r, 2500); v.addEventListener('seeked', () => { clearTimeout(to); r(); }, { once: true }); if (v.fastSeek) v.fastSeek(tt); else v.currentTime = tt; });
 }
-async function visualScan(s, dur, p0, p1) {
+async function visualScan(s, dur, p0, p1, fstep) {
   const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = s.url;
   await new Promise(r => { v.onloadeddata = r; v.onerror = r; setTimeout(r, 6000); v.load(); });
   const step = clamp(dur / 420, 0.5, 4), n = Math.max(2, Math.floor(dur / step)), w = 64, h = Math.max(16, Math.round(64 * s.h / s.w));
   const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true });
   const motion = new Float32Array(n), cx = new Float32Array(n), luma = new Float32Array(n); let prev = null;
+  const frames = [], fc = document.createElement('canvas'); fc.width = 448; fc.height = Math.round(448 * s.h / s.w); const fg = fc.getContext('2d'); let nextF = 0;
   for (let i = 0; i < n; i++) {
     if (running && running.cancel) break;
     await seekTo(v, Math.min(dur - 0.05, i * step + step / 2));
@@ -129,12 +178,15 @@ async function visualScan(s, dur, p0, p1) {
     luma[i] = lsum / (w * h);
     if (prev) { let tot = 0, wx = 0; for (let x = 0; x < w; x++) { let col = 0; for (let y = 0; y < h; y++) { const q = y * w + x; col += Math.abs(cur[q] - prev[q]); } tot += col; wx += col * (x + .5) / w; } motion[i] = tot / (w * h); cx[i] = tot > 0 ? wx / tot : .5; } else cx[i] = .5;
     prev = cur;
+    const tt = i * step + step / 2;
+    if (fstep && tt >= nextF) { try { fg.drawImage(v, 0, 0, fc.width, fc.height); frames.push({ t: tt, data: fc.toDataURL('image/jpeg', 0.6).split(',')[1] }); } catch (e) {} nextF = tt + fstep; }
     if (i % Math.max(1, Math.floor(n / 20)) === 0) log(`Bild-Analyse ${Math.round(i / n * 100)} % (${fmtShort(i * step)} von ${fmtShort(dur)})`, 'arbeitet', p0 + (p1 - p0) * i / n);
   }
   v.removeAttribute('src'); v.load();
-  return { step, motion, cx, luma };
+  return { step, motion, cx, luma, frames };
 }
 function norm(a) { let m = 0, sd = 0; const n = a.length; for (const x of a) m += x; m /= n || 1; for (const x of a) sd += (x - m) ** 2; sd = Math.sqrt(sd / (n || 1)) || 1; return Array.from(a, x => clamp((x - m) / sd, -2, 3)); }
+function cxFor(vis, st, len) { let sw = 0, sx = 0; for (let i = 0; i < vis.motion.length; i++) { const tt = i * vis.step; if (tt >= st && tt < st + len) { sw += vis.motion[i] + 1e-4; sx += vis.cx[i] * (vis.motion[i] + 1e-4); } } return sw ? sx / sw : .5; }
 function pickWindows(dur, vis, loud, L, want) {
   const secs = Math.floor(dur), sc = new Float32Array(secs), mot = new Float32Array(secs), dark = new Float32Array(secs);
   for (let t = 0; t < secs; t++) { const i = Math.min(vis.motion.length - 1, Math.floor(t / vis.step)); mot[t] = vis.motion[i]; dark[t] = vis.luma[i] < 0.06 ? 1 : 0; }
@@ -182,44 +234,82 @@ async function runAgent(file, existingId) {
     const dur = s.dur, L = Math.min(CFG.len, Math.floor(dur));
     if (dur < 8) throw new Error('Das Video ist zu kurz für Clips');
     log(`${s.name}: ${fmtShort(dur)}, ${s.w}×${s.h}, ${fmtMB(s.size)}`, 'arbeitet', 4);
-    log('Ton wird analysiert (Lautstärke, Peaks) …', 'arbeitet', 6);
+    log('Ton wird analysiert …', 'arbeitet', 6);
     const loud = await audioLoudness(s, dur);
     if (running.cancel) throw new Error('abgebrochen');
-    const vis = await visualScan(s, dur, 12, 62);
+    const useG = CFG.provider === 'gemini' && !!CFG.gKey, useC = CFG.provider === 'claude' && !!CFG.key;
+    const vis = await visualScan(s, dur, 12, 60, useG ? clamp(dur / 110, 1.5, 20) : 0);
     if (running.cancel) throw new Error('abgebrochen');
-    const want = CFG.key ? Math.min(10, Math.max(CFG.count + 3, Math.round(CFG.count * 1.6))) : CFG.count;
-    let cands = pickWindows(dur, vis, loud, L, want);
-    if (!cands.length) throw new Error('Keine passenden Stellen gefunden');
-    log(`${cands.length} starke Momente gefunden`, 'arbeitet', 66);
-    const frames = await grabFrames(s, cands.flatMap(c => [c.start + c.len * .15, c.start + c.len * .5, c.start + c.len * .85]), CFG.key ? 320 : 240);
-    if (running.cancel) throw new Error('abgebrochen');
-    let picks = cands.slice().sort((a, b) => b.score - a.score).slice(0, CFG.count).map(c => ({ ...c }));
-    if (CFG.key) {
+    const local = pickWindows(dur, vis, loud, L, useC ? Math.min(10, Math.max(CFG.count + 3, Math.round(CFG.count * 1.6))) : CFG.count);
+    if (!local.length && !useG) throw new Error('Keine passenden Stellen gefunden');
+    log(`Analyse: ${local.length} starke Momente gefunden`, 'arbeitet', 62);
+    let picks = local.slice().sort((x, y) => y.score - x.score).slice(0, CFG.count).map(c => ({ ...c }));
+    const ctxt = [CFG.about ? 'Über den Creator: ' + CFG.about : '', CFG.insights && CFG.insights.summary ? 'Was auf seinem Kanal funktioniert:\n' + CFG.insights.summary : ''].filter(Boolean).join('\n\n');
+    if (useG) {
+      log(`Gemini (${CFG.gModel}) schaut und hört sich das ganze Video an …`, 'denkt', 64);
+      try {
+        const parts = [{ text: `Video "${s.name}", Länge ${dur.toFixed(1)} Sekunden. Es folgen ${vis.frames.length} Einzelbilder mit Zeitstempel${loud && loud.buf ? ' und danach die komplette Tonspur' : ' (keine Tonspur verfügbar)'}.` }];
+        for (const f of vis.frames) { parts.push({ text: `[${f.t.toFixed(1)} s]` }); parts.push({ inlineData: { mimeType: 'image/jpeg', data: f.data } }); }
+        if (loud && loud.buf) { parts.push({ text: 'Tonspur, beginnt bei 0 s:' }); parts.push({ inlineData: { mimeType: 'audio/wav', data: b64(wavFromBuffer(loud.buf, dur)) } }); }
+        parts.push({ text: `${ctxt}
+
+Du bist ein Top-Editor für TikTok und Instagram Reels (Hochformat 9:16). Finde die ${CFG.count} besten Momente für eigenständige Clips von etwa ${L} Sekunden (erlaubt ${Math.max(5, L - 8)} bis ${L + 10} Sekunden). Nutze Bild UND Ton: starke Aussagen, Reaktionen, Lacher, Höhepunkte, schwere Sätze, schnelle Action. Jeder Clip muss für sich funktionieren: starker Einstieg in den ersten 2 Sekunden, nicht mitten im Satz anfangen oder aufhören. Keine Überschneidungen.
+Für jeden Clip:
+- start, end: Sekunden im Video (Dezimalzahl)
+- focus_x: 0 bis 1, wo die Hauptperson horizontal im Bild steht (für den 9:16-Zuschnitt)
+- hook: max. 6 Wörter, Deutsch, Großbuchstaben, nur was wirklich passiert oder gesagt wird – keine erfundenen Zahlen, Gewichte oder Fakten
+- caption: 1–2 Sätze auf Deutsch, hashtags: 4–6 passende
+- score: 1–10, warum: ein kurzer Satz
+- untertitel: wenn gesprochen wird, die gesprochenen Worte im Clip als Liste {start, end, text} (Sekunden im Video, kurze Zeilen mit höchstens 6 Wörtern, Originalsprache, wortgetreu); sonst leere Liste
+Antworte nur mit JSON: {"clips":[{"start":0,"end":0,"focus_x":0.5,"hook":"","caption":"","hashtags":[],"score":0,"warum":"","untertitel":[]}]}, beste zuerst.` });
+        const ans = parseJSON(await gemini(parts, true, 8192));
+        const ok = [];
+        for (const x of (ans.clips || [])) {
+          let st = +x.start, en = +x.end; if (!isFinite(st) || !isFinite(en)) continue;
+          st = clamp(st, 0, Math.max(0, dur - 3)); en = clamp(en, st + 3, Math.min(dur, st + 90));
+          if (ok.some(o => st < o.start + o.len && en > o.start)) continue;
+          const fx = +x.focus_x;
+          ok.push({ id: ok.length + 1, start: +st.toFixed(2), len: +(en - st).toFixed(2), cx: isFinite(fx) ? clamp(fx, 0, 1) : cxFor(vis, st, en - st), score: +x.score || 0, ai: x });
+          if (ok.length >= CFG.count) break;
+        }
+        if (ok.length) { picks = ok; log(`Gemini hat ${ok.length} Clips gewählt, Hooks${CFG.subs ? ' und Untertitel' : ''} geschrieben`, 'denkt', 84); }
+        else log('Gemini hat keine brauchbaren Clips geliefert – nehme die lokale Auswahl', 'fehler', 84);
+      } catch (e) { log('Gemini: ' + e.message + ' – nehme die lokale Auswahl', 'fehler', 84); }
+    } else if (useC && local.length) {
+      const frames = await grabFrames(s, local.flatMap(c => [c.start + c.len * .15, c.start + c.len * .5, c.start + c.len * .85]), 320);
+      if (running.cancel) throw new Error('abgebrochen');
       log(`Claude (${(MODELS.find(m => m[0] === CFG.model) || [0, CFG.model])[1].split(' · ')[0]}) schaut sich die Kandidaten an …`, 'denkt', 72);
-      const content = [{ type: 'text', text: `Aus einem langen YouTube-Video ("${s.name}", ${fmtShort(dur)}) hat die Analyse ${cands.length} Kandidaten für ${L}-Sekunden-Clips (TikTok/Instagram Reels, 9:16) gefunden. Pro Kandidat siehst du 3 Bilder (Anfang, Mitte, Ende).` }];
-      cands.forEach((c, i) => { content.push({ type: 'text', text: `Kandidat ${c.id}: Start ${fmtShort(c.start)}, Energie-Wert ${c.score.toFixed(2)}` }); for (let j = 0; j < 3; j++) { const f = frames[i * 3 + j]; if (f) content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: f.split(',')[1] } }); } });
-      const ctxt = [CFG.about ? 'Über den Creator: ' + CFG.about : '', CFG.insights && CFG.insights.summary ? 'Was auf dem Kanal funktioniert:\n' + CFG.insights.summary : ''].filter(Boolean).join('\n\n');
+      const content = [{ type: 'text', text: `Aus einem langen YouTube-Video ("${s.name}", ${fmtShort(dur)}) hat die Analyse ${local.length} Kandidaten für ${L}-Sekunden-Clips (TikTok/Instagram Reels, 9:16) gefunden. Pro Kandidat siehst du 3 Bilder (Anfang, Mitte, Ende).` }];
+      local.forEach((c, i) => { content.push({ type: 'text', text: `Kandidat ${c.id}: Start ${fmtShort(c.start)}, Energie-Wert ${c.score.toFixed(2)}` }); for (let j = 0; j < 3; j++) { const f = frames[i * 3 + j]; if (f) content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: f.split(',')[1] } }); } });
       content.push({ type: 'text', text: `${ctxt}\n\nWähle die ${CFG.count} besten Kandidaten für virale Shorts. Bewerte, was wirklich zu sehen ist (Action, Emotion, klarer Moment, gutes Licht). Für jeden: ein Hook-Text fürs Video (max. 6 Wörter, Deutsch, Großbuchstaben, passend zu dem, was man sieht – keine erfundenen Zahlen, Gewichte oder Fakten), eine Caption (1–2 Sätze, Deutsch) und 4–6 Hashtags.\nAntworte NUR mit JSON: {"clips":[{"id":1,"score":8,"warum":"kurz","hook":"…","caption":"…","hashtags":["#…"]}]}, beste zuerst.` });
       try {
         const ans = parseJSON(await claude(content, 'Du bist ein erfahrener Short-Form-Video-Editor für Fitness- und Gym-Content. Du antwortest ausschließlich mit gültigem JSON.', 2000));
-        const map = new Map(cands.map(c => [c.id, c]));
+        const map = new Map(local.map(c => [c.id, c]));
         const sel = (ans.clips || []).map(x => map.get(+x.id) && { ...map.get(+x.id), ai: x }).filter(Boolean).slice(0, CFG.count);
-        if (sel.length) { picks = sel; log(`Claude hat ${sel.length} Clips ausgewählt und Hooks geschrieben`, 'denkt', 82); }
-      } catch (e) { log('Claude nicht erreichbar (' + e.message + ') – nehme die Auswahl der Analyse', 'fehler', 80); }
+        if (sel.length) { picks = sel; log(`Claude hat ${sel.length} Clips ausgewählt und Hooks geschrieben`, 'denkt', 84); }
+      } catch (e) { log('Claude: ' + e.message + ' – nehme die lokale Auswahl', 'fehler', 84); }
     }
-    log('Projekte werden gebaut …', 'arbeitet', 86);
+    if (!picks.length) throw new Error('Keine passenden Stellen gefunden');
+    log('Projekte werden gebaut …', 'arbeitet', 88);
+    const thumbs = await grabFrames(s, picks.map(c => c.start + c.len / 2), 320);
     const base = s.name.replace(/\.\w+$/, '');
     for (let i = 0; i < picks.length; i++) {
       const c = picks[i], px = clamp(-(c.cx - 0.5) * 2.2, -1, 1);
       const p = S.newProject('9:16'); const clip = S.newClip(s);
       clip.in = c.start; clip.out = Math.min(dur, c.start + c.len); clip.fit = 'cover'; clip.px = +px.toFixed(2); clip.fo = 0.25; clip.fi = 0;
       if (CFG.look !== 'none') clip.fx.p = CFG.look;
-      p.clips = [clip]; p.dur = clip.out - clip.in;
+      p.clips = [clip]; p.dur = clip.out - clip.in; p.texts = [];
       const hook = c.ai && c.ai.hook ? String(c.ai.hook).slice(0, 60) : '';
-      if (CFG.hook && hook) p.texts = [{ id: uid(), start: 0, dur: Math.min(3.2, p.dur), text: hook.toUpperCase(), size: 7, color: '#ffffff', x: 50, y: 22, bold: true, bg: false, st: true, font: 'anton', anim: 'pop' }];
+      if (CFG.hook && hook) p.texts.push({ id: uid(), start: 0, dur: Math.min(3.2, p.dur), text: hook.toUpperCase(), size: 7, color: '#ffffff', x: 50, y: 22, bold: true, bg: false, st: true, font: 'anton', anim: 'pop' });
+      if (CFG.subs && c.ai && Array.isArray(c.ai.untertitel)) {
+        for (const u of c.ai.untertitel.slice(0, 120)) {
+          const us = Math.max(0, +u.start - c.start), ue = Math.min(p.dur, +u.end - c.start); if (!isFinite(us) || !isFinite(ue) || ue - us < 0.2 || !u.text) continue;
+          p.texts.push({ id: uid(), start: +us.toFixed(2), dur: +(ue - us).toFixed(2), text: String(u.text).slice(0, 80), size: 5.2, color: '#ffffff', x: 50, y: 70, bold: true, bg: false, st: true, font: 'inter', anim: 'none', sub: true });
+        }
+      }
       p.name = `Short ${i + 1}${hook ? ' – ' + hook : ' · ' + fmtShort(c.start)}`;
-      p.social = { from: base, start: c.start, len: c.len, caption: c.ai ? c.ai.caption || '' : '', hashtags: c.ai && Array.isArray(c.ai.hashtags) ? c.ai.hashtags : [], why: c.ai ? c.ai.warum || '' : '', score: c.ai ? c.ai.score : null };
-      p.thumb = await cardThumb(frames[cands.findIndex(x => x.id === c.id) * 3 + 1], s, px);
+      p.social = { from: base, start: c.start, len: c.len, ai: c.ai ? aiName() : '', caption: c.ai ? c.ai.caption || '' : '', hashtags: c.ai && Array.isArray(c.ai.hashtags) ? c.ai.hashtags : [], why: c.ai ? c.ai.warum || '' : '', score: c.ai ? c.ai.score : null };
+      p.thumb = await cardThumb(thumbs[i], s, px);
       await S.dbPut('projects', p); results.push(p.id);
     }
     localStorage.setItem('sogcut.lastRun', JSON.stringify(results));
@@ -243,12 +333,13 @@ function render() {
         <div class="lab">Wie viele Clips</div>${chips('ac', [[3, '3'], [5, '5'], [8, '8']], CFG.count)}
         <div class="lab">Länge pro Clip</div>${chips('al', [[15, '15 s'], [30, '30 s'], [45, '45 s'], [60, '60 s']], CFG.len)}
         <div class="lab">Look</div>${chips('ak', [['gym', 'Gym Dark'], ['cine', 'Cinematic'], ['punch', 'Punch'], ['none', 'Original']], CFG.look)}
-        <div class="lab">Hook-Text oben</div>${chips('ah', [['1', 'An (von Claude)'], ['0', 'Aus']], CFG.hook ? '1' : '0')}
+        <div class="lab">Hook-Text oben</div>${chips('ah', [['1', 'An'], ['0', 'Aus']], CFG.hook ? '1' : '0')}
+        <div class="lab">Untertitel (nur mit Gemini)</div>${chips('as', [['1', 'An'], ['0', 'Aus']], CFG.subs ? '1' : '0')}
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
           <button class="btn red" id="agFile" style="min-height:52px;font-size:16px">${svg('play')} Video wählen &amp; Agent starten</button>
           <button class="btn ghost" id="agPick">Aus meinen Clips</button>
           <button class="btn ghost" id="agStop" hidden>Stopp</button></div>
-        <p class="note">${CFG.key ? 'Claude ist verbunden: wählt die besten Momente und schreibt Hook, Caption und Hashtags.' : 'Ohne Claude wählt die Analyse nach Lautstärke und Bewegung aus, aber ohne Hook-Texte. Verbinde Claude rechts für die volle KI.'} Die Analyse läuft auf deinem Gerät, nur Vorschaubilder gehen an Claude.</p>
+        <p class="note">${CFG.provider === 'gemini' && CFG.gKey ? 'Gemini ist aktiv: sieht und hört das ganze Video, wählt die besten Momente, schreibt Hook, Caption, Hashtags und Untertitel.' : CFG.provider === 'claude' && CFG.key ? 'Claude ist aktiv: wählt aus den stärksten Momenten die besten und schreibt Hook, Caption und Hashtags.' : 'Ohne KI wählt die Analyse nach Lautstärke und Bewegung aus, aber ohne Hook-Texte. Verbinde rechts Gemini (kostenloses Kontingent) für die volle KI.'} Vorschaubilder${CFG.provider === 'gemini' ? ' und die Tonspur' : ''} gehen an den gewählten KI-Dienst, das Video selbst bleibt auf deinem Gerät.</p>
       </div>
       <div class="term"><div class="term-h"><i></i><i></i><i></i><span>sog-agent</span><span id="agState">${running ? 'läuft' : 'bereit'}</span></div>
         <div class="bar" style="margin:0"><i id="agBar" style="width:${running ? lastPct : 0}%"></i></div>
@@ -256,15 +347,21 @@ function render() {
       <div class="sec" style="margin-top:22px"><h3>Fertige Clips</h3></div><div id="agRes"></div>
     </div>
     <div>
-      <div class="panel"><h3><span class="dot ${CFG.key ? 'on' : ''}"></span>Claude verbinden</h3>
-        <input type="password" id="aiKey" placeholder="sk-ant-…" value="${esc(CFG.key)}" autocomplete="off">
+      <div class="panel"><h3><span class="dot ${aiOn() ? 'on' : ''}"></span>KI verbinden</h3>
+        ${chips('pv', [['gemini', 'Gemini · empfohlen'], ['claude', 'Claude'], ['local', 'Ohne KI']], CFG.provider)}
+        ${CFG.provider === 'gemini' ? `<input type="password" id="gKey" placeholder="Google-API-Schlüssel (AIza…)" value="${esc(CFG.gKey)}" autocomplete="off">
+        ${CFG.gModels.length ? `<div class="lab">Modell</div><select id="gMod">${CFG.gModels.map(([id, l]) => `<option value="${esc(id)}"${id === CFG.gModel ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>` : ''}
+        <div style="display:flex;gap:8px;margin-top:8px"><button class="btn sm red" id="gSave">Speichern &amp; testen</button>${CFG.gKey ? '<button class="btn sm ghost" id="gDel">Entfernen</button>' : ''}</div>
+        <details class="note"><summary>So bekommst du den Google-Schlüssel (kostenlos)</summary>1. <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> öffnen, mit Google anmelden<br>2. „API-Schlüssel erstellen“ → kopieren → hier einfügen<br>3. Für die Kanal-Analyse im selben Google-Cloud-Projekt die „YouTube Data API v3“ aktivieren – dann reicht dieser eine Schlüssel.<br>Gemini hat ein kostenloses Kontingent mit Limits pro Minute und Tag. Das geht nicht von deinem Claude-Abo ab. Der Schlüssel bleibt nur auf diesem Gerät.</details>` : ''}
+        ${CFG.provider === 'claude' ? `<input type="password" id="aiKey" placeholder="sk-ant-…" value="${esc(CFG.key)}" autocomplete="off">
         <div class="lab">Modell</div>${chips('am', MODELS, CFG.model)}
         <div style="display:flex;gap:8px;margin-top:6px"><button class="btn sm red" id="aiSave">Speichern &amp; testen</button>${CFG.key ? '<button class="btn sm ghost" id="aiDel">Entfernen</button>' : ''}</div>
-        <details class="note"><summary>So bekommst du den Schlüssel</summary>1. <a href="https://console.anthropic.com" target="_blank" rel="noopener">console.anthropic.com</a> öffnen und anmelden<br>2. Unter Billing etwas Guthaben aufladen (abgerechnet wird nach Verbrauch, pro Video wenige Cent)<br>3. API Keys → Create Key → Schlüssel hier einfügen<br>Der Schlüssel bleibt nur auf diesem Gerät gespeichert. Dein Claude-Abo kann eine Website nicht nutzen, darum der eigene Schlüssel.</details>
+        <details class="note"><summary>So bekommst du den Claude-Schlüssel</summary>1. <a href="https://console.anthropic.com" target="_blank" rel="noopener">console.anthropic.com</a> öffnen und anmelden<br>2. Unter Billing Guthaben aufladen (Abrechnung nach Verbrauch, getrennt von deinem Claude-Abo)<br>3. API Keys → Create Key → hier einfügen</details>` : ''}
+        ${CFG.provider === 'local' ? '<p class="note">Ohne KI: Clips werden nur nach Lautstärke, Bewegung und Szenenwechseln gewählt. Kein Schlüssel nötig, aber keine Hooks, Captions und Untertitel.</p>' : ''}
       </div>
       <div class="panel"><h3>${svg('play')} Dein Kanal</h3>
         <input type="text" id="ytH" placeholder="@deinkanal" value="${esc(CFG.handle)}">
-        <input type="password" id="ytK" placeholder="YouTube-API-Schlüssel" value="${esc(CFG.ytKey)}" style="margin-top:8px" autocomplete="off">
+        <input type="password" id="ytK" placeholder="Eigener YouTube-Schlüssel (optional, sonst der Google-Schlüssel)" value="${esc(CFG.ytKey)}" style="margin-top:8px" autocomplete="off">
         <textarea id="aiAbout" placeholder="Über deinen Content (optional), z. B. Gym-Vlogs, Push/Pull/Legs, Motivation" style="margin-top:8px;min-height:60px">${esc(CFG.about)}</textarea>
         <button class="btn sm red" id="ytGo" style="margin-top:8px">Kanal analysieren</button>
         ${ins ? `<p class="note">${esc(ins.channel)} · ${ins.subs.toLocaleString('de-DE')} Abos · ${ins.count} Videos geprüft</p><div class="ytl">${ins.top.slice(0, 6).map(v => `<a href="https://youtu.be/${esc(v.id)}" target="_blank" rel="noopener"><img src="https://i.ytimg.com/vi/${esc(v.id)}/mqdefault.jpg" alt=""><span><b>${esc(v.title)}</b><small class="mono">${v.views.toLocaleString('de-DE')} Aufrufe · ${v.short ? 'Short' : fmtShort(v.dur)}</small></span></a>`).join('')}</div>` : ''}
@@ -285,7 +382,16 @@ function bind(r) {
   r.querySelector('#agFile').onclick = () => { S.ensureAC(); if (hudDir) hudPerm(true); $('#fAgent').click(); };
   r.querySelector('#agPick').onclick = pickExisting;
   r.querySelector('#agStop').onclick = () => { if (running) { running.cancel = true; log('Stopp angefordert …'); } };
-  r.querySelector('#aiSave').onclick = async () => {
+  pick('as', v => CFG.subs = v === '1'); pick('pv', v => { CFG.provider = v; save(); render(); });
+  const gs = r.querySelector('#gSave'); if (gs) gs.onclick = async () => {
+    CFG.gKey = r.querySelector('#gKey').value.trim(); save(); if (!CFG.gKey) return toast('Schlüssel eintragen');
+    toast('Teste Gemini …');
+    try { const list = await listGemini(); const a = await gemini([{ text: 'Antworte nur mit: OK' }], false, 20); toast(`Gemini verbunden ✓ (${list.length} Modelle, aktiv: ${CFG.gModel})`); if (!/ok/i.test(a)) console.log(a); } catch (e) { toast(e.message, 5000); }
+    render();
+  };
+  const gm = r.querySelector('#gMod'); if (gm) gm.onchange = () => { CFG.gModel = gm.value; save(); };
+  const gd = r.querySelector('#gDel'); if (gd) gd.onclick = () => { CFG.gKey = ''; CFG.gModels = []; CFG.gModel = ''; save(); render(); };
+  const as2 = r.querySelector('#aiSave'); if (as2) as2.onclick = async () => {
     CFG.key = r.querySelector('#aiKey').value.trim(); save();
     if (!CFG.key) return toast('Schlüssel eintragen');
     toast('Teste Verbindung …');
@@ -294,7 +400,7 @@ function bind(r) {
   };
   const del = r.querySelector('#aiDel'); if (del) del.onclick = () => { CFG.key = ''; save(); render(); };
   r.querySelector('#ytH').onchange = e => { CFG.handle = e.target.value.trim(); save(); };
-  r.querySelector('#ytK').onchange = e => { CFG.ytKey = e.target.value.trim(); save(); };
+  const ytk = r.querySelector('#ytK'); if (ytk) ytk.onchange = e => { CFG.ytKey = e.target.value.trim(); save(); };
   r.querySelector('#aiAbout').onchange = e => { CFG.about = e.target.value.trim().slice(0, 600); save(); };
   r.querySelector('#ytGo').onclick = () => { CFG.handle = r.querySelector('#ytH').value.trim(); CFG.ytKey = r.querySelector('#ytK').value.trim(); CFG.about = r.querySelector('#aiAbout').value.trim(); save(); analyzeChannel(); };
   r.querySelector('#hudC').onclick = hudConnect;

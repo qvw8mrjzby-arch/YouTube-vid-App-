@@ -1,7 +1,7 @@
 /* SOG Cut – Video-Editor (läuft komplett im Browser) */
 (() => {
 'use strict';
-const VERSION = '2.1.0';
+const VERSION = '2.2.0';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -180,7 +180,8 @@ async function audioInfo(s) { // waveform image + beat onsets, cached per source
 async function ensureSource(id) {
   if (SRC[id]) return SRC[id];
   const rec = await dbGet('media', id);
-  return rec && rec.blob ? makeSource(rec) : null;
+  if (rec && rec.blob) return makeSource(rec);
+  return window.SOGSync && window.SOGSync.ready ? window.SOGSync.fetchMedia(id) : null;
 }
 async function importFiles(files, opt = {}) {
   const out = [];
@@ -229,7 +230,7 @@ function find() { if (!sel || !P) return null; return P[sel.k].find(x => x.id ==
 let saveT, thumbT;
 function saveSoon() {
   if (!P) return; clearTimeout(saveT);
-  saveT = setTimeout(() => { P.updated = Date.now(); P.dur = D; dbPut('projects', strip(P)); }, 350);
+  saveT = setTimeout(() => { P.updated = Date.now(); P.dur = D; dbPut('projects', strip(P)); if (window.SOGSync) window.SOGSync.changed(); }, 350);
   clearTimeout(thumbT); thumbT = setTimeout(grabThumb, 1600);
 }
 function strip(p) { return JSON.parse(JSON.stringify(p, (k, v) => k[0] === '_' ? undefined : v)); }
@@ -314,7 +315,14 @@ function draw() {
     const fs = x.size / 100 * H;
     ctx.save(); ctx.globalAlpha = alpha; ctx.translate((x.x == null ? 50 : x.x) / 100 * W, x.y / 100 * H + dy); ctx.scale(sc, sc);
     ctx.font = `${x.bold ? 800 : 500} ${fs}px ${FONTS[x.font] || FONTS.inter},"Inter Tight",sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    const lines = String(x.text).split('\n'), y0 = -(lines.length - 1) * fs * 0.6;
+    const maxW = W * 0.88 / sc, lines = [];
+    for (const para of String(x.text).split('\n')) { // automatischer Zeilenumbruch, damit nichts aus dem Bild läuft
+      let cur = '';
+      for (const w of para.split(/\s+/)) { const tryL = cur ? cur + ' ' + w : w; if (cur && ctx.measureText(tryL).width > maxW) { lines.push(cur); cur = w; } else cur = tryL; }
+      lines.push(cur);
+    }
+    const widest = Math.max(...lines.map(l => ctx.measureText(l).width)); if (widest > maxW) { const k = maxW / widest; ctx.scale(k, k); }
+    const y0 = -(lines.length - 1) * fs * 0.6;
     lines.forEach((ln, i) => {
       const y = y0 + i * fs * 1.2;
       if (x.bg) { const w = ctx.measureText(ln).width + fs * .7; ctx.fillStyle = 'rgba(0,0,0,.7)'; const r = fs * .18; roundRect(-w / 2, y - fs * .68, w, fs * 1.36, r); ctx.fill(); }
@@ -457,7 +465,7 @@ function _renderTL() {
     h += `<div class="it v${on ? ' s' : ''}${s ? '' : ' miss'}" data-k="clips" data-id="${c.id}" style="left:${x}px;width:${w}px">${th}${fa}${badge ? `<span class="vb">${esc(badge)}</span>` : ''}${on ? '<div class="hd l" data-h="l"></div><div class="hd r" data-h="r"></div>' : ''}</div>`;
   }
   h += '</div>';
-  const row = (arr, k, top, cls, lab, len, st3) => {
+  const row = (arr, k, top, cls, lab, len, st3, extra) => {
     let o = `<div class="row" style="top:${top}px;height:${rh}px">`;
     for (const a of arr) {
       const on = sel && sel.id === a.id, x = pad + st3(a) * pps, w = Math.max(6, len(a) * pps - 2);
@@ -465,11 +473,14 @@ function _renderTL() {
       let wfs = '', bt = '';
       if (k === 'music') { const s = SRC[a.src]; if (s && s.wf) { wfs = `;background-image:url(${s.wf}),linear-gradient(#0f5a78,#0b4058);background-size:${s.dur * pps}px 100%,100% 100%;background-position:${-a.in * pps}px 0,0 0;background-repeat:no-repeat`; }
         if (s && s.beats && s.beats.length) { const vis = s.beats.filter(b => b >= a.in && b <= a.out); if (vis.length && (a.out - a.in) / vis.length * pps > 5) bt = vis.slice(0, 400).map(b => `<i class="bt" style="left:${(b - a.in) * pps}px"></i>`).join(''); } }
-      o += `<div class="it ${cls}${on ? ' s mv' : ''}${k === 'music' && !SRC[a.src] ? ' miss' : ''}" data-k="${k}" data-id="${a.id}" style="left:${x}px;width:${w}px${wfs}">${bt}${fa}<span class="lb">${esc(lab(a))}</span>${on ? '<div class="hd l" data-h="l"></div><div class="hd r" data-h="r"></div>' : ''}</div>`;
+      o += `<div class="it ${cls}${on ? ' s mv' : ''}${k === 'music' && !SRC[a.src] ? ' miss' : ''}" data-k="${k}" data-id="${a.id}" style="${extra ? extra(a) : ''}left:${x}px;width:${w}px${wfs}">${bt}${fa}<span class="lb">${esc(lab(a))}</span>${on ? '<div class="hd l" data-h="l"></div><div class="hd r" data-h="r"></div>' : ''}</div>`;
     }
     return o + '</div>';
   };
-  h += row(P.texts, 'texts', tTop, 't', a => 'T  ' + a.text.replace(/\n/g, ' '), a => a.dur, a => a.start);
+  const lanes = []; const laneOf = new Map();
+  for (const a of P.texts.slice().sort((p, q) => p.start - q.start)) { let li = lanes.findIndex(e => e <= a.start + 0.001); if (li < 0) { li = lanes.length; lanes.push(0); } lanes[li] = a.start + a.dur; laneOf.set(a.id, li); }
+  const nl = Math.max(1, lanes.length);
+  h += row(P.texts, 'texts', tTop, 't', a => (a.sub ? '' : 'T  ') + a.text.replace(/\n/g, ' '), a => a.dur, a => a.start, a => nl > 1 ? `top:${laneOf.get(a.id) * rh / nl}px;height:${rh / nl - 1}px;bottom:auto;` : '');
   h += row(P.music, 'music', mTop, 'm', a => '♪  ' + (SRC[a.src] ? SRC[a.src].name.replace(/\.\w+$/, '') : 'Audio fehlt'), a => a.out - a.in, a => a.start);
   track.innerHTML = h; tl.scrollLeft = t * pps; progX = tl.scrollLeft;
 }
@@ -928,6 +939,7 @@ async function renderPage() {
     else $('#allp').innerHTML = list.length ? `<div class="grid">${list.map(card).join('')}</div>` : empty;
   }
   if (page === 'music') renderLib();
+  if (page === 'connect' && window.SOGSync) window.SOGSync.render();
   if (page === 'social' && window.SOGAgent) window.SOGAgent.render();
   if (page === 'settings') renderSettings();
 }
@@ -1042,6 +1054,7 @@ async function importPackage(file) {
   } catch (e) { busy(false); toast(e.message || 'Paket konnte nicht geöffnet werden', 5000); }
 }
 $('#pkgOpen1').onclick = $('#pkgOpen2').onclick = () => $('#fPkg').click();
+$('#syncNow').onclick = () => { if (window.SOGSync && window.SOGSync.ready) window.SOGSync.sync(true); else go('connect'); };
 $('#fPkg').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) importPackage(f); };
 
 /* ----- music library ----- */

@@ -248,7 +248,7 @@ textarea{min-height:74px;resize:vertical}
     </section>
     <section class="page" data-page="projects" hidden>
       <div class="ph"><div><h1>Projekte</h1><p>Alle Videos auf diesem Gerät. Über „Paket“ nimmst du ein Projekt mit allen Clips auf ein anderes Gerät mit.</p></div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost" id="pkgOpen1">Paket öffnen</button><button class="btn red" id="newProj2">+ Neues Video</button></div></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost" id="syncNow">Drive-Sync</button><button class="btn ghost" id="pkgOpen1">Paket öffnen</button><button class="btn red" id="newProj2">+ Neues Video</button></div></div>
       <div id="allp"></div>
     </section>
     <section class="page" data-page="social" hidden><div id="soc"></div></section>
@@ -262,8 +262,9 @@ textarea{min-height:74px;resize:vertical}
     </section>
     <section class="page" data-page="connect" hidden>
       <div class="ph"><div><h1>Verbinden</h1><p>iPad, iPhone und PC zusammen nutzen – und deine Musikquellen.</p></div></div>
+      <div class="panel" id="drv"></div>
       <div class="cols">
-        <div class="panel"><h3>iPad ⇄ PC</h3><p>Ein Projekt als <b>Paket</b> speichern: eine einzige Datei mit allen Clips, Schnitten, Texten und Filtern.</p>
+        <div class="panel"><h3>iPad ⇄ PC ohne Internet-Konto</h3><p>Ein Projekt als <b>Paket</b> speichern: eine einzige Datei mit allen Clips, Schnitten, Texten und Filtern.</p>
           <p class="muted">1. Projekte → ⋯ → „Als Paket speichern“<br>2. Datei per iCloud Drive, Google Drive oder USB auf den PC bringen<br>3. Am PC diese Seite öffnen → „Paket öffnen“</p>
           <button class="btn red" id="pkgOpen2" style="margin-top:8px">Paket öffnen</button></div>
         <div class="panel"><h3>Als App installieren</h3><p id="instTxt"><b>iPad/iPhone:</b> In Safari auf Teilen → „Zum Home-Bildschirm“. Dann startet SOG Cut wie eine echte App im Vollbild und läuft auch offline.<br><b>PC:</b> In Chrome oder Edge oben in der Adressleiste auf „App installieren“.</p>
@@ -325,6 +326,7 @@ textarea{min-height:74px;resize:vertical}
 <input type="file" id="fPkg" accept=".sogcut,application/octet-stream" hidden>
 <script src="mux.js"></script>
 <script src="app.js"></script>
+<script src="sync.js"></script>
 <script src="agent.js"></script>
 </body>
 </html>
