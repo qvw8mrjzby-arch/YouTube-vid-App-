@@ -1,7 +1,7 @@
 /* SOG Cut – Video-Editor (läuft komplett im Browser) */
 (() => {
 'use strict';
-const VERSION = '2.0.0';
+const VERSION = '2.1.0';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -24,7 +24,7 @@ const I = {
   back: '<path d="m15 6-6 6 6 6"/>', fit: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', home: '<path d="M3 11 12 4l9 7v9H3z"/><path d="M9 20v-6h6v6"/>', folder: '<path d="M3 7h6l2 2h10v10H3z"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>', gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   dots: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>', play: '<path d="M8 5v14l11-7z"/>', pause: '<path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/>',
-  len: '<path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4"/>', pkg: '<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>', share: '<path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 12v8h14v-8"/>'
+  len: '<path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4"/>', beat: '<path d="M3 12h3l2-6 4 12 2-6h7"/>', spark: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.7 2.3L22 18l-2.3.7L19 21l-.7-2.3L16 18l2.3-.7z"/>', pkg: '<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>', share: '<path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 12v8h14v-8"/>'
 };
 const svg = (k, cls = 'i') => `<svg class="${cls}" viewBox="0 0 24 24">${I[k]}</svg>`;
 
@@ -40,8 +40,8 @@ let db = null;
 function openDB() {
   return new Promise(res => {
     try {
-      const q = indexedDB.open('sogcut', 2);
-      q.onupgradeneeded = () => { const d = q.result; for (const s of ['projects', 'media', 'thumbs']) if (!d.objectStoreNames.contains(s)) d.createObjectStore(s, { keyPath: 'id' }); };
+      const q = indexedDB.open('sogcut', 3);
+      q.onupgradeneeded = () => { const d = q.result; for (const s of ['projects', 'media', 'thumbs', 'kv']) if (!d.objectStoreNames.contains(s)) d.createObjectStore(s, { keyPath: 'id' }); };
       q.onsuccess = () => res(db = q.result); q.onerror = () => res(null); q.onblocked = () => res(null);
     } catch (e) { res(null); }
   });
@@ -150,6 +150,33 @@ async function makeThumbs(s) {
   s.thumbs = out; v.removeAttribute('src'); v.load(); renderTL();
   if (out.some(Boolean)) dbPut('thumbs', { id: s.id, list: out });
 }
+async function audioInfo(s) { // waveform image + beat onsets, cached per source
+  if (!s || s.kind === 'image' || s.wfBusy || s.wf) return;
+  s.wfBusy = true;
+  const c = await dbGet('thumbs', 'wf:' + s.id);
+  if (c && c.img) { s.wf = c.img; s.beats = c.beats || []; s.wfBusy = false; renderTL(); return; }
+  if (s.size > (isIOS ? 600 : 2000) * 1048576) { s.wfBusy = false; s.beats = []; return; }
+  try {
+    const sr = 22050, oc = new OfflineAudioContext(1, 1, sr);
+    const b = await oc.decodeAudioData(await s.file.arrayBuffer());
+    const L = b.getChannelData(0), R2 = b.numberOfChannels > 1 ? b.getChannelData(1) : null, rate = b.sampleRate;
+    const Wd = Math.round(clamp(b.duration * 30, 200, 6000)), cvs = document.createElement('canvas'); cvs.width = Wd; cvs.height = 64;
+    const g = cvs.getContext('2d'); g.fillStyle = 'rgba(214,243,255,.55)'; const per = Math.max(1, Math.floor(L.length / Wd));
+    for (let x = 0; x < Wd; x++) { let m = 0; const o = x * per; for (let i = 0; i < per; i += 4) { const v = Math.abs(L[o + i] || 0); if (v > m) m = v; } const h = Math.max(1, Math.min(1, m * 1.4) * 30); g.fillRect(x, 32 - h, 1, h * 2); }
+    const hop = 512, n = Math.floor(L.length / hop), en = new Float32Array(n);
+    for (let i = 0; i < n; i++) { let e = 0; const o = i * hop; for (let j = 0; j < hop; j++) { const v = (L[o + j] + (R2 ? R2[o + j] : L[o + j])) * 0.5; e += v * v; } en[i] = Math.sqrt(e / hop); }
+    const fl = new Float32Array(n); for (let i = 1; i < n; i++) fl[i] = Math.max(0, en[i] - en[i - 1]);
+    const win = Math.round(0.5 * rate / hop), beats = []; let lastB = -1;
+    for (let i = 1; i < n - 1; i++) {
+      let sum = 0, cnt = 0; for (let j = Math.max(0, i - win); j < Math.min(n, i + win); j++) { sum += fl[j]; cnt++; }
+      const thr = sum / cnt * 1.8 + 0.004, tt = i * hop / rate;
+      if (fl[i] > thr && fl[i] >= fl[i - 1] && fl[i] >= fl[i + 1] && tt - lastB > 0.22) { beats.push(+tt.toFixed(3)); lastB = tt; }
+    }
+    s.wf = cvs.toDataURL('image/png'); s.beats = beats;
+    dbPut('thumbs', { id: 'wf:' + s.id, img: s.wf, beats });
+  } catch (e) { s.beats = []; }
+  s.wfBusy = false; renderTL();
+}
 async function ensureSource(id) {
   if (SRC[id]) return SRC[id];
   const rec = await dbGet('media', id);
@@ -189,6 +216,10 @@ function layout() {
   CT = x; let m = CT;
   if (!CT) { for (const a of P.music) m = Math.max(m, a.start + a.out - a.in); for (const a of P.texts) m = Math.max(m, a.start + a.dur); }
   D = m; t = clamp(t, 0, Math.max(0, D - 0.0005));
+}
+function rippleAfter(time, delta) { // keep texts & music glued to the video when clips get longer/shorter
+  if (!delta) return;
+  for (const a of [...P.texts, ...P.music]) if (a.start >= time - 0.001) a.start = Math.max(0, a.start + delta);
 }
 function clipIdx(tt) { const a = P.clips; for (let i = 0; i < a.length; i++) if (tt >= a[i]._s && tt < a[i]._s + a[i]._l) return i; return a.length && tt >= CT ? a.length - 1 : -1; }
 const snap = () => JSON.stringify({ name: P.name, aspect: P.aspect, fit: P.fit, clips: P.clips, music: P.music, texts: P.texts });
@@ -248,8 +279,12 @@ function draw() {
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
   if (c && s) {
     const fr = srcFrame(s, c, ai), ready = s.kind === 'image' ? fr.complete : fr.readyState >= 2;
-    const k = ((c.fit || P.fit) === 'cover' ? Math.max(W / s.w, H / s.h) : Math.min(W / s.w, H / s.h)) * (c.z || 1);
-    const dw = s.w * k, dh = s.h * k, ox = (c.px || 0) * Math.max(0, dw - W) / 2, oy = (c.py || 0) * Math.max(0, dh - H) / 2;
+    const pr = clamp((t - c._s) / Math.max(0.01, c._l), 0, 1), lt = t - c._s; let zm = 1, pxm = c.px || 0;
+    if (c.mo === 'in') zm = 1 + 0.14 * pr; else if (c.mo === 'out') zm = 1.14 - 0.14 * pr;
+    else if (c.mo === 'punch') zm = 1 + 0.16 * Math.pow(Math.max(0, 1 - lt / 0.32), 2);
+    else if (c.mo === 'pan') { zm = Math.max(1, 1.18 / (c.z || 1)); pxm = -0.8 + 1.6 * pr; }
+    const k = ((c.fit || P.fit) === 'cover' ? Math.max(W / s.w, H / s.h) : Math.min(W / s.w, H / s.h)) * (c.z || 1) * zm;
+    const dw = s.w * k, dh = s.h * k, ox = pxm * Math.max(0, dw - W) / 2, oy = (c.py || 0) * Math.max(0, dh - H) / 2;
     const O = envAt(c._s, c._l, c.fi, c.fo, t);
     if (gl) {
       if (gc.width !== W || gc.height !== H) { gc.width = W; gc.height = H; }
@@ -272,23 +307,54 @@ function draw() {
     if (t < x.start || t >= x.start + x.dur) continue;
     const a = clamp((t - x.start) / 0.3, 0, 1), aOut = clamp((x.start + x.dur - t) / 0.25, 0, 1);
     let alpha = 1, sc = 1, dy = 0;
-    if (x.anim === 'fade') alpha = Math.min(a, aOut);
+    if (!playing && !EX) {} // im pausierten Editor Text immer voll zeigen
+    else if (x.anim === 'fade') alpha = Math.min(a, aOut);
     else if (x.anim === 'pop') { const e = 1 + 2.7 * Math.pow(a - 1, 3) + 1.7 * Math.pow(a - 1, 2); sc = 0.55 + 0.45 * e; alpha = Math.min(1, a * 2); }
     else if (x.anim === 'slide') { dy = (1 - (1 - Math.pow(1 - a, 3))) * H * 0.06; alpha = a; }
     const fs = x.size / 100 * H;
-    ctx.save(); ctx.globalAlpha = alpha; ctx.translate(W / 2, x.y / 100 * H + dy); ctx.scale(sc, sc);
+    ctx.save(); ctx.globalAlpha = alpha; ctx.translate((x.x == null ? 50 : x.x) / 100 * W, x.y / 100 * H + dy); ctx.scale(sc, sc);
     ctx.font = `${x.bold ? 800 : 500} ${fs}px ${FONTS[x.font] || FONTS.inter},"Inter Tight",sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const lines = String(x.text).split('\n'), y0 = -(lines.length - 1) * fs * 0.6;
     lines.forEach((ln, i) => {
       const y = y0 + i * fs * 1.2;
       if (x.bg) { const w = ctx.measureText(ln).width + fs * .7; ctx.fillStyle = 'rgba(0,0,0,.7)'; const r = fs * .18; roundRect(-w / 2, y - fs * .68, w, fs * 1.36, r); ctx.fill(); }
       else { ctx.shadowColor = 'rgba(0,0,0,.75)'; ctx.shadowBlur = fs * .22; ctx.shadowOffsetY = fs * .04; }
+      if (x.st) { ctx.save(); ctx.shadowBlur = 0; ctx.shadowOffsetY = 0; ctx.lineJoin = 'round'; ctx.lineWidth = fs * 0.14; ctx.strokeStyle = x.color === '#000000' ? '#fff' : '#000'; ctx.strokeText(ln, 0, y); ctx.restore(); }
       ctx.fillStyle = x.color; ctx.fillText(ln, 0, y); ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
     });
     ctx.restore();
   }
+  drawSafe();
+}
+function drawSafe() {
+  if (EX || !P.safe || P.aspect !== '9:16') return;
+  const W = cv.width, H = cv.height; ctx.save(); ctx.setLineDash([W * .02, W * .015]); ctx.lineWidth = Math.max(2, W * .004); ctx.strokeStyle = 'rgba(255,84,104,.9)';
+  ctx.strokeRect(W * .06, H * .12, W * .78, H * .66); ctx.fillStyle = 'rgba(255,84,104,.12)'; ctx.fillRect(W * .84, H * .35, W * .16, H * .45); ctx.fillRect(0, H * .78, W, H * .22); ctx.restore();
 }
 function roundRect(x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+
+let tdrag = null;
+cv.addEventListener('pointerdown', e => {
+  if (!P || EX) return;
+  const r = cv.getBoundingClientRect(), px = (e.clientX - r.left) / r.width * 100, py = (e.clientY - r.top) / r.height * 100;
+  let x = sel && sel.k === 'texts' ? find() : null;
+  if (x && !(t >= x.start && t < x.start + x.dur)) x = null;
+  if (!x) {
+    x = P.texts.filter(a => t >= a.start && t < a.start + a.dur).reverse().find(a => Math.abs(py - a.y) < Math.max(4, a.size * 0.9) && Math.abs(px - (a.x == null ? 50 : a.x)) < 38);
+    if (x) { sel = { k: 'texts', id: x.id }; renderTL(); renderTools(); }
+  }
+  if (!x) return;
+  e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+  tdrag = { x, ox: px - (x.x == null ? 50 : x.x), oy: py - x.y, snap: snap(), moved: false };
+});
+cv.addEventListener('pointermove', e => {
+  if (!tdrag) return; const r = cv.getBoundingClientRect();
+  const px = (e.clientX - r.left) / r.width * 100, py = (e.clientY - r.top) / r.height * 100;
+  let nx = clamp(px - tdrag.ox, 3, 97); if (Math.abs(nx - 50) < 2) nx = 50; // snap to center
+  tdrag.x.x = nx; tdrag.x.y = clamp(py - tdrag.oy, 3, 97); tdrag.moved = true; dirty = true;
+});
+const endTD = () => { if (!tdrag) return; if (tdrag.moved) { undoS.push(tdrag.snap); redoS = []; saveSoon(); $('#bUndo').disabled = false; } tdrag = null; };
+cv.addEventListener('pointerup', endTD); cv.addEventListener('pointercancel', endTD);
 
 /* ================= PLAYBACK ================= */
 function allEls() { const o = []; for (const id in SRC) { const s = SRC[id]; for (const e of s.els) if (e) o.push(e); if (s.mel) o.push(s.mel); } return o; }
@@ -396,7 +462,10 @@ function _renderTL() {
     for (const a of arr) {
       const on = sel && sel.id === a.id, x = pad + st3(a) * pps, w = Math.max(6, len(a) * pps - 2);
       const fa = k === 'music' ? (a.fi ? `<div class="fa l" style="width:${Math.min(w, a.fi * pps)}px"></div>` : '') + (a.fo ? `<div class="fa r" style="width:${Math.min(w, a.fo * pps)}px"></div>` : '') : '';
-      o += `<div class="it ${cls}${on ? ' s mv' : ''}${k === 'music' && !SRC[a.src] ? ' miss' : ''}" data-k="${k}" data-id="${a.id}" style="left:${x}px;width:${w}px">${fa}<span class="lb">${esc(lab(a))}</span>${on ? '<div class="hd l" data-h="l"></div><div class="hd r" data-h="r"></div>' : ''}</div>`;
+      let wfs = '', bt = '';
+      if (k === 'music') { const s = SRC[a.src]; if (s && s.wf) { wfs = `;background-image:url(${s.wf}),linear-gradient(#0f5a78,#0b4058);background-size:${s.dur * pps}px 100%,100% 100%;background-position:${-a.in * pps}px 0,0 0;background-repeat:no-repeat`; }
+        if (s && s.beats && s.beats.length) { const vis = s.beats.filter(b => b >= a.in && b <= a.out); if (vis.length && (a.out - a.in) / vis.length * pps > 5) bt = vis.slice(0, 400).map(b => `<i class="bt" style="left:${(b - a.in) * pps}px"></i>`).join(''); } }
+      o += `<div class="it ${cls}${on ? ' s mv' : ''}${k === 'music' && !SRC[a.src] ? ' miss' : ''}" data-k="${k}" data-id="${a.id}" style="left:${x}px;width:${w}px${wfs}">${bt}${fa}<span class="lb">${esc(lab(a))}</span>${on ? '<div class="hd l" data-h="l"></div><div class="hd r" data-h="r"></div>' : ''}</div>`;
     }
     return o + '</div>';
   };
@@ -428,7 +497,7 @@ track.addEventListener('pointerdown', e => {
   if (hd || (on && it.classList.contains('mv'))) {
     e.preventDefault(); if (playing) setPlay(false);
     const o = P[it.dataset.k].find(x => x.id === it.dataset.id);
-    drag = { k: it.dataset.k, o, h: hd ? hd.dataset.h : 'm', x0: e.clientX, orig: { ...o }, snap: snap(), raf: 0 };
+    drag = { k: it.dataset.k, o, h: hd ? hd.dataset.h : 'm', x0: e.clientX, orig: { ...o }, snap: snap(), raf: 0, ov: it.dataset.k === 'clips' ? [...P.texts, ...P.music].map(a => [a, a.start]) : null, end0: o._s + o._l, len0: o._l };
   }
 });
 window.addEventListener('pointermove', e => {
@@ -438,6 +507,7 @@ window.addEventListener('pointermove', e => {
     const max = SRC[o.src] ? SRC[o.src].dur : orig.out;
     if (h === 'l') { o.in = clamp(orig.in + dx * o.speed, 0, o.out - 0.1); layout(); t = o._s; }
     else { o.out = clamp(orig.out + dx * o.speed, o.in + 0.1, max); layout(); t = Math.max(o._s, o._s + o._l - 0.02); }
+    const dl = o._l - drag.len0; for (const [a, st0] of drag.ov) if (st0 >= drag.end0 - 0.001) a.start = Math.max(0, st0 + dl);
   } else if (k === 'music') {
     const max = SRC[o.src] ? SRC[o.src].dur : orig.out;
     if (h === 'l') { const d2 = clamp(dx, -Math.min(orig.in, orig.start), orig.out - orig.in - 0.1); o.in = orig.in + d2; o.start = orig.start + d2; }
@@ -459,7 +529,7 @@ function renderTools() {
   const x = find(); let L;
   if (!x) L = [['add', 'Medien', addMedia], ['music', 'Musik', openMusic], ['text', 'Text', addText], ['filter', 'Look', openLookAll], ['format', 'Format', openFormat], ['exp', 'Export', openExport, 'hot']];
   else if (sel.k === 'clips') L = [['back', '', desel], ['split', 'Teilen', split], ['del', 'Löschen', del], ['dup', 'Duplizieren', dup], ['left', 'Nach vorn', () => mv(-1)], ['right', 'Nach hinten', () => mv(1)], ['speed', 'Tempo', openSpeed], ['vol', 'Audio', openVol], ['filter', 'Filter', openFilter], ['adj', 'Anpassen', openAdj], ['crop', 'Zuschnitt', openCrop], ['fade', 'Blende', openFade]];
-  else if (sel.k === 'music') L = [['back', '', desel], ['split', 'Teilen', split], ['del', 'Löschen', del], ['vol', 'Lautstärke', openVol], ['fade', 'Blende', openFade], ['here', 'Hierhin', toHere], ['len', 'Videolänge', fitMusic]];
+  else if (sel.k === 'music') L = [['back', '', desel], ['split', 'Teilen', split], ['del', 'Löschen', del], ['vol', 'Lautstärke', openVol], ['fade', 'Blende', openFade], ['beat', 'Auf Beat', openBeat], ['here', 'Hierhin', toHere], ['len', 'Videolänge', fitMusic]];
   else L = [['back', '', desel], ['edit', 'Bearbeiten', openTextEdit], ['del', 'Löschen', del], ['dup', 'Duplizieren', dup], ['here', 'Hierhin', toHere]];
   const box = $('#tools'); box.innerHTML = L.map((a, i) => `<button class="tb${a[0] === 'back' ? ' back' : ''}${a[3] ? ' ' + a[3] : ''}" data-i="${i}" aria-label="${a[1] || 'Zurück'}">${svg(a[0])}${a[1] ? '<span>' + a[1] + '</span>' : ''}</button>`).join('');
   box.onclick = e => { const b = e.target.closest('.tb'); if (b && !EX) L[+b.dataset.i][2](); };
@@ -477,12 +547,34 @@ function split() {
   }
   refresh();
 }
-function del() { const x = find(); if (!x) return; commit(); P[sel.k].splice(P[sel.k].indexOf(x), 1); sel = null; closeSheet(); refresh(); }
-function dup() { const x = find(); if (!x) return; commit(); const n = { ...JSON.parse(JSON.stringify(x)), id: uid() }; if (sel.k !== 'clips') n.start = (x.start || 0) + (x.dur || (x.out - x.in)); P[sel.k].splice(P[sel.k].indexOf(x) + 1, 0, n); sel = { k: sel.k, id: n.id }; refresh(); }
+function del() { const x = find(); if (!x) return; commit(); if (sel.k === 'clips') rippleAfter(x._s + x._l, -x._l); P[sel.k].splice(P[sel.k].indexOf(x), 1); sel = null; closeSheet(); refresh(); }
+function dup() { const x = find(); if (!x) return; commit(); const n = { ...JSON.parse(JSON.stringify(x)), id: uid() }; if (sel.k === 'clips') rippleAfter(x._s + x._l, x._l); if (sel.k !== 'clips') n.start = (x.start || 0) + (x.dur || (x.out - x.in)); P[sel.k].splice(P[sel.k].indexOf(x) + 1, 0, n); sel = { k: sel.k, id: n.id }; refresh(); }
 function mv(d) { const a = P.clips, i = a.indexOf(find()), j = i + d; if (i < 0 || j < 0 || j >= a.length) return; commit(); [a[i], a[j]] = [a[j], a[i]]; layout(); t = a[j]._s + 0.001; refresh(); }
 function toHere() { const x = find(); if (!x) return; commit(); x.start = t; refresh(); }
+function openBeat() {
+  const m = find(), s = m && SRC[m.src];
+  if (!s) return;
+  if (!s.beats) { audioInfo(s); return toast('Beats werden erkannt … gleich nochmal tippen'); }
+  const bs = s.beats.filter(b => b >= m.in && b <= m.out);
+  openSheet('Clips auf den Beat', `<p class="note">${bs.length} Beats in dieser Musik erkannt (gelbe Striche in der Spur). Die Clips werden der Reihe nach so gekürzt, dass jeder Schnitt auf einem Beat sitzt.</p>
+    <div class="lab">Schnitt alle</div>${chips('bs', [[1, '1 Beat'], [2, '2 Beats'], [4, '4 Beats'], [8, '8 Beats']], 2)}
+    <button class="btn red" id="bgo" style="width:100%">Clips auf den Beat legen</button><p class="note">Clips, die zu kurz sind, bleiben so lang sie sind. Rückgängig geht jederzeit.</p>`, r => {
+    let step = 2; chipPick(r, 'bs', v => step = +v);
+    r.querySelector('#bgo').onclick = () => {
+      if (!P.clips.length) return toast('Erst Clips hinzufügen');
+      const cuts = bs.map(b => m.start + (b - m.in)).filter((x, i) => i % step === step - 1 && x > 0.2);
+      commit(); let pos = P.clips[0]._s, done = 0, ci = 0;
+      for (const c of P.clips) {
+        const next = cuts.find(x => x > pos + 0.25); if (next == null) break;
+        const src = SRC[c.src], maxLen = src && src.kind === 'video' ? (src.dur - c.in) / c.speed : 3600;
+        const len = Math.min(next - pos, maxLen); c.out = c.in + len * c.speed; pos += len; done++; ci++;
+      }
+      closeSheet(); refresh(); toast(done + ' Clips auf den Beat gelegt');
+    };
+  });
+}
 function fitMusic() { const x = find(); if (!x || !CT) return; commit(); const s = SRC[x.src]; x.out = clamp(x.in + (CT - x.start), x.in + 0.1, s ? s.dur : x.out); if (!x.fo) x.fo = 2; toast('Musik endet mit dem Video (mit Ausblende)'); refresh(); }
-function addText() { commit(); const n = { id: uid(), start: t, dur: 3, text: 'DEIN TEXT', size: 9, color: '#ffffff', y: 78, bold: true, bg: false, font: 'anton', anim: 'pop' }; P.texts.push(n); sel = { k: 'texts', id: n.id }; t = Math.min(n.start + 0.4, Math.max(0, D - 0.01)); refresh(); openTextEdit(); }
+function addText() { commit(); const n = { id: uid(), start: t, dur: 3, text: 'DEIN TEXT', size: 9, color: '#ffffff', x: 50, y: P.aspect === '9:16' ? 30 : 78, bold: true, bg: false, st: true, font: 'anton', anim: 'pop' }; P.texts.push(n); sel = { k: 'texts', id: n.id }; t = Math.min(n.start + 0.4, Math.max(0, D - 0.01)); refresh(); openTextEdit(); }
 
 /* ================= SHEETS ================= */
 const sheet = $('#sheet');
@@ -503,7 +595,7 @@ function live(root, id, set, show = v => v) {
 function chipPick(root, name, fn) { root.addEventListener('click', e => { const b = e.target.closest(`[data-${name}]`); if (!b) return; root.querySelectorAll(`[data-${name}]`).forEach(q => q.classList.toggle('on', q === b)); fn(b.dataset[name], b); }); }
 function openSpeed() {
   const x = find();
-  openSheet('Tempo', chips('sp', [[.25, '0,25×'], [.5, '0,5×'], [.75, '0,75×'], [1, '1×'], [1.25, '1,25×'], [1.5, '1,5×'], [2, '2×'], [3, '3×'], [4, '4×']], x.speed) + '<p class="note">Zeitlupe sieht am besten aus mit Clips, die in 60 oder 120 fps gefilmt sind.</p>', r => chipPick(r, 'sp', v => { commit(); x.speed = +v; refresh(); }));
+  openSheet('Tempo', chips('sp', [[.25, '0,25×'], [.5, '0,5×'], [.75, '0,75×'], [1, '1×'], [1.25, '1,25×'], [1.5, '1,5×'], [2, '2×'], [3, '3×'], [4, '4×']], x.speed) + '<p class="note">Zeitlupe sieht am besten aus mit Clips, die in 60 oder 120 fps gefilmt sind.</p>', r => chipPick(r, 'sp', v => { commit(); const end = x._s + x._l, ol = x._l; x.speed = +v; rippleAfter(end, (x.out - x.in) / x.speed - ol); refresh(); }));
 }
 function openVol() {
   const x = find();
@@ -537,10 +629,11 @@ function openAdj() {
 function openCrop() {
   const x = find();
   openSheet('Zuschnitt & Position', chips('ft', [['contain', 'Ganz zeigen'], ['cover', 'Bild füllen']], x.fit || P.fit) + slider('cz', 'Zoom', 100, 300, Math.round((x.z || 1) * 100), 1, v => v + ' %') + slider('cx', 'Links / Rechts', -100, 100, Math.round((x.px || 0) * 100)) + slider('cy', 'Oben / Unten', -100, 100, Math.round((x.py || 0) * 100)) +
-    '<div class="chips"><button class="chip" id="cr">Zurücksetzen</button></div><p class="note">Tipp für Shorts aus Querformat: „Bild füllen“ und mit Links/Rechts den Ausschnitt wählen.</p>', r => {
+    '<div class="lab">Bewegung</div>' + chips('mo', [['none', 'Keine'], ['in', 'Langsam rein'], ['out', 'Langsam raus'], ['punch', 'Zoom-Punch'], ['pan', 'Schwenk']], x.mo || 'none') + '<div class="chips"><button class="chip" id="cr">Zurücksetzen</button></div><p class="note">Tipp für Shorts aus Querformat: „Bild füllen“ und mit Links/Rechts den Ausschnitt wählen.</p>', r => {
     chipPick(r, 'ft', v => { commit(); x.fit = v; refresh(); });
     live(r, 'cz', v => x.z = v / 100, v => v + ' %'); live(r, 'cx', v => x.px = v / 100); live(r, 'cy', v => x.py = v / 100);
-    r.querySelector('#cr').onclick = () => { commit(); x.z = 1; x.px = 0; x.py = 0; x.fit = null; refresh(); openCrop(); };
+    r.querySelector('#cr').onclick = () => { commit(); x.z = 1; x.px = 0; x.py = 0; x.fit = null; x.mo = 'none'; refresh(); openCrop(); };
+    chipPick(r, 'mo', v => { commit(); x.mo = v; t = x._s + 0.001; refresh(); setPlay(true); });
   });
 }
 function openFade() {
@@ -555,18 +648,19 @@ function openTextEdit() {
   if (t < x.start + 0.35 || t >= x.start + x.dur) { t = Math.min(x.start + 0.4, x.start + x.dur - 0.01); dirty = true; }
   openSheet('Text', `<textarea id="tx" aria-label="Text">${esc(x.text)}</textarea><div class="lab">Schrift</div>` + chips('tf', Object.keys(FONTS).map(k => [k, `<span style="font-family:${FONTS[k].replace(/"/g, "'")}">${FONTNAME[k]}</span>`]), x.font || 'inter') +
     slider('tz', 'Größe', 3, 30, x.size) + slider('ty', 'Position', 6, 94, x.y, 1, v => v + ' %') +
-    '<div class="lab">Farbe</div>' + chips('tc', [['#ffffff', 'Weiß'], ['#e5243b', 'Rot'], ['#ffd23f', 'Gelb'], ['#3ddc97', 'Grün'], ['#000000', 'Schwarz']], x.color) +
-    '<div class="lab">Stil</div>' + chips('tb', [['b', 'Fett'], ['g', 'Hintergrund']], '') + '<div class="lab">Animation</div>' + chips('ta', [['none', 'Keine'], ['pop', 'Pop'], ['fade', 'Blende'], ['slide', 'Hoch']], x.anim || 'none') +
-    '<p class="note">Wie lange der Text steht: in der Zeitleiste an den weißen Griffen ziehen.</p>', r => {
+    '<div class="lab">Farbe</div>' + chips('tc', [['#ffffff', 'Weiß'], ['#e5243b', 'Rot'], ['#ffd23f', 'Gelb'], ['#3ddc97', 'Grün'], ['#000000', 'Schwarz']], x.color) + `<label class="sl"><span>Eigene Farbe</span><input type="color" id="tcol" value="${esc(x.color)}" style="height:40px;width:100%;background:none;border:0"><span></span></label>` +
+    '<div class="lab">Stil</div>' + chips('tb', [['b', 'Fett'], ['k', 'Kontur'], ['g', 'Hintergrund']], '') + '<div class="lab">Animation</div>' + chips('ta', [['none', 'Keine'], ['pop', 'Pop'], ['fade', 'Blende'], ['slide', 'Hoch']], x.anim || 'none') +
+    '<p class="note">Position: Text in der Vorschau mit dem Finger oder der Maus verschieben. Dauer: in der Zeitleiste an den weißen Griffen ziehen.</p>', r => {
     const ta = r.querySelector('#tx'); let c = false;
     ta.oninput = () => { if (!c) { commit(); c = true; } x.text = ta.value; dirty = true; renderTL(); }; ta.onchange = () => { c = false; saveSoon(); };
     live(r, 'tz', v => x.size = v); live(r, 'ty', v => x.y = v, v => v + ' %');
-    r.querySelector('[data-tb=b]').classList.toggle('on', !!x.bold); r.querySelector('[data-tb=g]').classList.toggle('on', !!x.bg);
+    r.querySelector('[data-tb=b]').classList.toggle('on', !!x.bold); r.querySelector('[data-tb=g]').classList.toggle('on', !!x.bg); r.querySelector('[data-tb=k]').classList.toggle('on', !!x.st);
+    const col = r.querySelector('#tcol'); col.oninput = () => { x.color = col.value; r.querySelectorAll('[data-tc]').forEach(q => q.classList.remove('on')); dirty = true; }; col.onchange = () => { saveSoon(); };
     r.addEventListener('click', e => {
       const a = e.target.closest('[data-tc]'), b = e.target.closest('[data-tb]'), f = e.target.closest('[data-tf]'), an = e.target.closest('[data-ta]');
       if (!a && !b && !f && !an) return; commit();
       if (a) { x.color = a.dataset.tc; r.querySelectorAll('[data-tc]').forEach(q => q.classList.toggle('on', q === a)); }
-      if (b) { if (b.dataset.tb === 'b') x.bold = !x.bold; else x.bg = !x.bg; b.classList.toggle('on'); }
+      if (b) { const k = b.dataset.tb; if (k === 'b') x.bold = !x.bold; else if (k === 'k') x.st = !x.st; else x.bg = !x.bg; b.classList.toggle('on'); }
       if (f) { x.font = f.dataset.tf; r.querySelectorAll('[data-tf]').forEach(q => q.classList.toggle('on', q === f)); loadFont(x.font); }
       if (an) { x.anim = an.dataset.ta; r.querySelectorAll('[data-ta]').forEach(q => q.classList.toggle('on', q === an)); t = x.start; setPlay(true); setTimeout(() => { if (playing && t >= x.start + 0.6) setPlay(false); }, 700); }
       dirty = true; saveSoon();
@@ -586,12 +680,13 @@ async function openMusic() {
 function addMusic(list) {
   if (!list.length) return; commit(); let first = null;
   for (const s of list) { if (!s.dur) continue; const out = CT ? Math.min(s.dur, Math.max(1, CT - t)) : s.dur; const m = { id: uid(), src: s.id, start: t, in: 0, out, vol: 1, fi: 0, fo: CT && s.dur > CT - t ? 1.5 : 0 }; P.music.push(m); first = first || m; }
-  if (first) sel = { k: 'music', id: first.id }; closeSheet(); ensureAC(); refresh();
+  if (first) sel = { k: 'music', id: first.id }; closeSheet(); ensureAC(); refresh(); list.forEach(audioInfo);
 }
 function openFormat() {
-  openSheet('Format', chips('ar', [['16:9', 'YouTube 16:9'], ['9:16', 'Shorts / Reels 9:16'], ['4:5', 'Instagram 4:5'], ['1:1', 'Quadrat 1:1']], P.aspect) + '<div class="lab">Clips standardmäßig</div>' + chips('fi', [['contain', 'Ganz zeigen (Balken)'], ['cover', 'Bild füllen']], P.fit), r => {
+  openSheet('Format', chips('ar', [['16:9', 'YouTube 16:9'], ['9:16', 'Shorts / Reels 9:16'], ['4:5', 'Instagram 4:5'], ['1:1', 'Quadrat 1:1']], P.aspect) + '<div class="lab">Clips standardmäßig</div>' + chips('fi', [['contain', 'Ganz zeigen (Balken)'], ['cover', 'Bild füllen']], P.fit) + '<div class="lab">Safe-Zone (nur 9:16, nur Vorschau)</div>' + chips('sz', [['0', 'Aus'], ['1', 'TikTok/Reels-Bereiche zeigen']], P.safe ? '1' : '0'), r => {
     chipPick(r, 'ar', v => { commit(); P.aspect = v; P.autoAspect = false; setPreviewSize(); refresh(); });
     chipPick(r, 'fi', v => { commit(); P.fit = v; refresh(); });
+    chipPick(r, 'sz', v => { P.safe = v === '1'; dirty = true; saveSoon(); });
   });
 }
 
@@ -645,19 +740,22 @@ async function openExport() {
   const engine = plan ? 'precise' : (rtMime() ? 'rt' : null);
   const maxRate = plan && plan.amode !== 'live' ? Math.max(1, Math.floor(60 / EXo.fps)) : 1;
   if (EXo.rate > maxRate) EXo.rate = maxRate;
-  const rates = plan && plan.amode !== 'live' ? [[0.5, 'Sicher (½ Tempo)'], [1, 'Normal'], ...(maxRate >= 2 ? [[2, 'Schnell (2×)']] : [])] : [];
+  const rates = plan && plan.amode !== 'live' && maxRate >= 2 ? [[1, 'Normal'], [2, 'Turbo (starker PC)']] : [];
   openSheet('Exportieren', `<div class="lab">Auflösung</div>${chips('xr', Object.keys(RES).map(k => { const d = dims(RES[k]); return [k, `${RESNAME[k]} <span class="mono" style="opacity:.7;font-size:12px">${d.W}×${d.H}</span>`]; }), EXo.res)}
     <div class="lab">Bildrate</div>${chips('xf', [[30, '30 fps'], [60, '60 fps']], EXo.fps)}
     ${rates.length ? '<div class="lab">Export-Tempo</div>' + chips('xt', rates, EXo.rate) : ''}
-    <p class="note">${engine === 'precise' ? `<b style="color:var(--ok)">Präzise Engine</b> · MP4 (H.264${plan.acfg ? ', ' + (plan.acfg.codec === 'opus' ? 'Opus' : 'AAC') : ''}) · ${Math.round(plan.vcfg.bitrate / 1e6)} Mbit/s · konstante Bildrate${plan.amode === 'offline' ? ', Ton wird vorab perfekt gemischt' : ''}.` : engine === 'rt' ? '<b>Echtzeit-Engine</b> · ' + (rtMime().includes('mp4') ? 'MP4' : 'WebM') + '. Dieser Browser kann die präzise Engine nicht.' : 'Dieser Browser kann nicht exportieren – nimm Safari, Chrome oder Edge.'}
-    Länge ${fmt(D, 1)}. Bildschirm anlassen und SOG Cut im Vordergrund lassen.</p>
+    <p class="note">${engine === 'precise' ? `<b style="color:var(--ok)">Beste Qualität</b> · MP4 · gleichmäßige ${EXo.fps} fps · Ton exakt synchron.` : engine === 'rt' ? '<b>Standard-Qualität</b> · ' + (rtMime().includes('mp4') ? 'MP4' : 'WebM') + '. Für beste Qualität Chrome/Edge am PC oder Safari ab iPadOS 26.' : 'Dieser Browser kann nicht exportieren – nimm Safari, Chrome oder Edge.'}
+    Video ${fmtShort(D)} lang, Export dauert etwa genauso lang (auf schwächeren Geräten länger). Der Bildschirm bleibt dabei an – lass SOG Cut offen.</p>
+    <details class="note"><summary>Technik</summary>${engine === 'precise' ? `H.264 ${plan.vcfg.codec} · ${Math.round(plan.vcfg.bitrate / 1e6)} Mbit/s${plan.acfg ? ' · ' + (plan.acfg.codec === 'opus' ? 'Opus' : 'AAC') + ' ' + Math.round(plan.acfg.bitrate / 1000) + ' kbit/s' : ''} · ${plan.amode === 'offline' ? 'Ton vorab gemischt' : plan.amode === 'live' ? 'Ton live aufgenommen' : 'ohne Ton'} · WebCodecs` : 'MediaRecorder'}</details>
     <button class="btn red" id="xs" ${engine ? '' : 'disabled'} style="width:100%;min-height:52px;font-size:16px">${svg('exp')} Export starten</button>
+    <button class="btn ghost" id="xthumb" style="width:100%;margin-top:8px">Thumbnail (JPG) vom aktuellen Bild</button>
     <div id="xp" hidden><div class="bar"><i id="xbar"></i></div><div class="note mono" id="xlab">0 %</div><button class="btn ghost" id="xc">Abbrechen</button></div><div id="res"></div>`, r => {
     chipPick(r, 'xr', v => { EXo.res = v; SET.res = v; saveSet(); openExport(); });
     chipPick(r, 'xf', v => { EXo.fps = +v; SET.fps = +v; saveSet(); openExport(); });
     chipPick(r, 'xt', v => { EXo.rate = +v; });
     r.querySelector('#xs').onclick = () => startExport(plan, engine);
     r.querySelector('#xc').onclick = cancelExport;
+    r.querySelector('#xthumb').onclick = exportThumb;
   });
 }
 async function startExport(plan, engine) {
@@ -668,6 +766,7 @@ async function startExport(plan, engine) {
   cv.width = W; cv.height = H; texSrc = null;
   EX = { kind: engine, W, H, fps, t0: performance.now(), cancel: false, hold: false, next: 0, N: Math.max(1, Math.ceil(D * fps - 1e-6)) };
   if (speaker) speaker.gain.value = 0;
+  try { if (navigator.wakeLock) EX.wl = await navigator.wakeLock.request('screen'); } catch (e) {}
   try {
     if (engine === 'precise') await setupPrecise(plan);
     else await setupRT(fps);
@@ -778,7 +877,7 @@ async function exEnd() {
 }
 function doneRT() { const x = EX; if (!x) return; if (x.cancel) return resetExport(); const blob = new Blob(x.chunks, { type: x.mime.split(';')[0] }); finishExport(blob, x.mime.includes('mp4') ? 'mp4' : 'webm', x); }
 function resetExport() {
-  const x = EX; EX = null; EXR = 1; if (speaker) speaker.gain.value = 1;
+  const x = EX; EX = null; EXR = 1; if (speaker) speaker.gain.value = 1; if (x && x.wl) x.wl.release().catch(() => {});
   if (x) { try { x.venc && x.venc.state !== 'closed' && x.venc.close(); } catch (e) {} try { x.aenc && x.aenc.state !== 'closed' && x.aenc.close(); } catch (e) {} if (x.dest) try { master.disconnect(x.dest); } catch (e) {} }
   setPreviewSize(); texSrc = null; setPlay(false); renderTools();
   const xp = sheet.querySelector('#xp'), xs = sheet.querySelector('#xs'); if (xp) xp.hidden = true; if (xs) xs.hidden = false;
@@ -800,10 +899,16 @@ function finishExport(blob, ext, x) {
   box.querySelector('#xsave').onclick = () => saveBlob(blob, fn);
   const sb = box.querySelector('#xshare'); if (sb) sb.onclick = () => navigator.share({ files: [file], title: P.name }).catch(() => {});
 }
+function exportThumb() {
+  const { W, H } = dims(1080); cv.width = W; cv.height = H; texSrc = null;
+  const go = () => { draw(); cv.toBlob(b => { setPreviewSize(); dirty = true; if (b) saveBlob(b, (P.name || 'Thumbnail').replace(/[\\/:*?"<>|]+/g, '') + ' Thumbnail.jpg'); }, 'image/jpeg', 0.92); };
+  const ai = clipIdx(t), c = P.clips[ai], s = c && SRC[c.src];
+  if (s && s.kind === 'video') { const el = srcFrame(s, c, ai); el.addEventListener('seeked', go, { once: true }); el.currentTime = c.in + (t - c._s) * c.speed + 0.0001; } else go();
+}
 function saveBlob(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 120000); }
 
 /* ================= PROJECTS / HOME ================= */
-const NAV = [['start', 'Start', 'home'], ['projects', 'Projekte', 'folder'], ['music', 'Musik', 'music'], ['connect', 'Verbinden', 'link'], ['settings', 'Einstellungen', 'gear']];
+const NAV = [['start', 'Start', 'home'], ['projects', 'Projekte', 'folder'], ['social', 'Social & KI', 'spark'], ['music', 'Musik', 'music'], ['connect', 'Verbinden', 'link'], ['settings', 'Einstellungen', 'gear']];
 const FMT = [['16:9', 'YouTube', 'Querformat'], ['9:16', 'Shorts / Reels', 'Hochformat'], ['4:5', 'Instagram', 'Feed 4:5'], ['1:1', 'Quadrat', '1:1']];
 let page = 'start';
 function renderNav() {
@@ -823,11 +928,12 @@ async function renderPage() {
     else $('#allp').innerHTML = list.length ? `<div class="grid">${list.map(card).join('')}</div>` : empty;
   }
   if (page === 'music') renderLib();
+  if (page === 'social' && window.SOGAgent) window.SOGAgent.render();
   if (page === 'settings') renderSettings();
 }
 async function renderStrip(n) {
   let used = ''; try { const e = await navigator.storage.estimate(); used = fmtMB(e.usage || 0) + ' belegt'; } catch (e) {}
-  const caps = window.VideoEncoder ? 'Präzise Engine bereit' : 'Echtzeit-Engine';
+  const caps = 'Bereit für Export bis 4K';
   $('#strip').innerHTML = `<span class="pill"><i></i>${caps}</span><span class="pill mono">Export ${RESNAME[SET.res]} · ${SET.fps} fps</span><span class="pill">${n} Projekt${n === 1 ? '' : 'e'}</span>${used ? `<span class="pill">${used}</span>` : ''}`;
 }
 $('#fmts').innerHTML = FMT.map(([a, n, d]) => { const [w, h] = a.split(':').map(Number), k = 50 / Math.max(w, h) * (w > h ? 1.7 : 1); return `<button class="fmt" data-new="${a}"><div class="fr"><i style="width:${Math.round(w * k)}px;height:${Math.round(h * k)}px"></i></div><div><b>${n}</b><small>${d}</small></div></button>`; }).join('');
@@ -851,6 +957,7 @@ async function openProject(id, pick) {
   for (const id2 of ids) await ensureSource(id2);
   for (const x of P.texts) loadFont(x.font);
   busy(false);
+  P.music.forEach(m => audioInfo(SRC[m.src]));
   $('#home').hidden = true; $('#editor').hidden = false;
   try { history.replaceState(null, '', '#edit-' + id); } catch (e) {}
   setPreviewSize(); refresh(); requestAnimationFrame(_renderTL);
@@ -964,7 +1071,7 @@ function renderSettings() {
 $('#persist').onclick = async () => { try { const ok = await navigator.storage.persist(); toast(ok ? 'Speicher gesichert – der Browser löscht nichts automatisch' : 'Browser hat abgelehnt. Als App installieren hilft.'); renderSettings(); } catch (e) { toast('Nicht unterstützt'); } };
 $('#wipe').onclick = async function () {
   if (!this._c) { this._c = 1; this.textContent = 'Wirklich alles? Nochmal tippen'; this.classList.add('red'); return; }
-  for (const s of ['projects', 'media', 'thumbs']) for (const r of await dbMeta(s)) await dbDel(s, r.id);
+  for (const s of ['projects', 'media', 'thumbs', 'kv']) for (const r of await dbMeta(s)) await dbDel(s, r.id);
   for (const id in SRC) { URL.revokeObjectURL(SRC[id].url); delete SRC[id]; }
   this._c = 0; this.textContent = 'Alles löschen'; this.classList.remove('red'); toast('Alles gelöscht'); renderSettings();
 };
@@ -980,7 +1087,9 @@ function addToProject(added) {
   commit(); const wasEmpty = !P.clips.length; const ai = clipIdx(t);
   let at = wasEmpty ? 0 : (ai >= 0 ? ai + 1 : P.clips.length);
   const music = [];
-  for (const s of added) { if (s.kind === 'audio') { music.push(s); continue; } P.clips.splice(at++, 0, newClip(s)); }
+  const insAt = wasEmpty ? 0 : (P.clips[at - 1] ? P.clips[at - 1]._s + P.clips[at - 1]._l : 0); let insLen = 0;
+  for (const s of added) { if (s.kind === 'audio') { music.push(s); continue; } const c = newClip(s); insLen += (c.out - c.in); P.clips.splice(at++, 0, c); }
+  if (!wasEmpty) rippleAfter(insAt, insLen);
   if (wasEmpty && P.autoAspect) { const s = added.find(a => a.kind !== 'audio'); if (s) { P.aspect = s.w >= s.h ? '16:9' : '9:16'; P.autoAspect = false; } }
   setPreviewSize(); refresh(); if (music.length) addMusic(music);
 }
@@ -1032,6 +1141,10 @@ let deferredInstall = null;
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; $('#instBtn').hidden = false; });
 $('#instBtn').onclick = async () => { if (!deferredInstall) return; deferredInstall.prompt(); try { await deferredInstall.userChoice; } catch (e) {} deferredInstall = null; $('#instBtn').hidden = true; };
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+
+/* ================= API for agent.js ================= */
+window.SOG = { $, esc, uid, clamp, fmt, fmtShort, fmtMB, sleep, isIOS, toast, busy, svg, I, SRC, dbPut, dbGet, dbDel, dbAll, dbMeta, importFiles, ensureSource, makeSource,
+  newProject, newClip, openProject, ensureAC, audioInfo, saveBlob, modal, closeModal, go, renderPage, get P() { return P; } };
 
 /* ================= BOOT ================= */
 (async () => {
