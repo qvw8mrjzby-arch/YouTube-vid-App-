@@ -10,6 +10,10 @@ Video-Editor im Browser – für YouTube, Shorts und Reels. Läuft auf iPad, iPh
 - Looks (Gym Dark, Cinematic, S/W …) und Anpassen: Helligkeit, Kontrast, Sättigung, Temperatur, Vignette
 - Zuschnitt, Zoom und Position (z. B. Querformat → Shorts), Ein-/Ausblenden
 - Texte mit Schriften und Animationen, Musikspur mit Blenden, Musik-Bibliothek
+- **Transform direkt in der Vorschau:** verschieben, skalieren, drehen (Griff + zwei Finger), Einrasten an der Mitte, Spiegeln, Deckkraft
+- **Keyframes** (◆) für Position, Größe, Drehung und Deckkraft
+- **Überlagern:** zweite Bildebene für Bild-in-Bild, B-Roll, Logos und Sticker (auch transparente PNGs)
+- Unscharfer Hintergrund bei Balken, Standbild, Ersetzen, Look kopieren/einfügen, Text-Animationen Bounce und Schreibmaschine
 - Formate 16:9, 9:16, 4:5, 1:1
 - Export als MP4 in 1080p, 2K und 4K, 30 oder 60 fps
 - **Social & KI:** SOG Agent macht aus langen Videos fertige 9:16-Shorts (Gemini sieht und hört das Video, schreibt Hooks, Captions, Hashtags und Untertitel; alternativ Claude oder ohne KI)

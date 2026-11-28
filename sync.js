@@ -83,7 +83,7 @@ async function sync(manual) {
     for (const p of local) {
       const rf = remote.projects.get(p.id), rUpd = rf ? +rf.appProperties.updated || 0 : 0;
       if (rf && rUpd >= (p.updated || 0)) continue;
-      const ids = [...new Set([...p.clips.map(c => c.src), ...p.music.map(m => m.src)])];
+      const ids = [...new Set([...p.clips.map(c => c.src), ...(p.overlays || []).map(o => o.src), ...p.music.map(m => m.src)])];
       for (const id of ids) {
         if (remote.media.has(id)) continue;
         const r = await S.dbGet('media', id); if (!r || !r.blob) continue;

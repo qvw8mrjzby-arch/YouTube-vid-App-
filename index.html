@@ -246,6 +246,19 @@ body:after{content:"";position:fixed;inset:0;pointer-events:none;z-index:70;opac
 .vt td:not(:first-child){font-variant-numeric:tabular-nums}
 .pilltag{font:600 10px var(--mono);color:var(--mut);background:var(--p3);border-radius:6px;padding:1px 6px;margin-left:4px}
 .scroll{overflow-x:auto}
+/* ---------- TRANSFORM ---------- */
+#xf{position:absolute;inset:0;pointer-events:none;z-index:4}
+#xfb{position:absolute;border:1.5px solid #fff;box-shadow:0 0 0 1px #0006;pointer-events:auto;touch-action:none;cursor:move}
+#xfb .c{position:absolute;width:16px;height:16px;background:#fff;border-radius:4px;box-shadow:0 1px 4px #000a;cursor:nwse-resize}
+#xfb .tl{left:-8px;top:-8px}#xfb .tr{right:-8px;top:-8px;cursor:nesw-resize}#xfb .bl{left:-8px;bottom:-8px;cursor:nesw-resize}#xfb .br{right:-8px;bottom:-8px}
+#xfb .rh{position:absolute;left:50%;top:-38px;width:20px;height:20px;margin-left:-10px;border-radius:50%;background:#3b82f6;border:2px solid #fff;cursor:grab;box-shadow:0 2px 8px #000a}
+#xfb .rh:after{content:"";position:absolute;left:50%;top:18px;width:1.5px;height:20px;background:#fff;margin-left:-.75px}
+@media (pointer:coarse){#xfb .c{width:24px;height:24px}#xfb .tl{left:-12px;top:-12px}#xfb .tr{right:-12px;top:-12px}#xfb .bl{left:-12px;bottom:-12px}#xfb .br{right:-12px;bottom:-12px}#xfb .rh{width:26px;height:26px;margin-left:-13px;top:-46px}#xfb .rh:after{top:24px}}
+.gd{position:absolute;background:#ff3ea5;pointer-events:none}.gd.v{width:1.5px}.gd.h{height:1.5px}
+.kfb.has{color:#ffd23f}.kfb.on svg{fill:#ffd23f}
+.it .kf{position:absolute;top:3px;width:10px;height:10px;background:#ffd23f;transform:rotate(45deg);border:1px solid #000;z-index:2;pointer-events:none}
+.it.o{background:linear-gradient(#7a4a10,#5a360b);color:#ffe7c2}
+.it.o .oth{flex:none;width:40px;height:100%;background:#000 center/cover no-repeat}
 /* ---------- SOCIAL & KI ---------- */
 #cv{touch-action:none}
 .it .bt{position:absolute;top:0;bottom:0;width:1px;background:#ffd23fb0;pointer-events:none}
@@ -357,8 +370,10 @@ body:after{content:"";position:fixed;inset:0;pointer-events:none;z-index:70;opac
     <canvas id="cv" width="1280" height="720"></canvas>
     <div id="eempty"><button class="btn red" id="eAdd">+ Videos &amp; Fotos hinzufügen</button><p>Aus der Fotomediathek oder aus Dateien. Am PC kannst du Dateien auch einfach hier reinziehen.</p></div>
     <div id="drop">Loslassen zum Hinzufügen</div>
+    <div id="xf" hidden><div id="xfb"><i data-h="s" class="c tl"></i><i data-h="s" class="c tr"></i><i data-h="s" class="c bl"></i><i data-h="s" class="c br"></i><i data-h="rot" class="rh"></i></div><div id="xgv" class="gd v" hidden></div><div id="xgh" class="gd h" hidden></div></div>
   </div>
   <div class="trans">
+    <button class="ib kfb" id="bKey" aria-label="Keyframe setzen" title="Keyframe (K)"><svg class="i" viewBox="0 0 24 24"><path d="m12 3 7 9-7 9-7-9z"/></svg></button>
     <button class="ib" id="bStart" aria-label="Zum Anfang"><svg class="i" viewBox="0 0 24 24"><path d="M6 5v14M18 6l-9 6 9 6z"/></svg></button>
     <button class="ib" id="bPrevF" aria-label="Ein Bild zurück"><svg class="i" viewBox="0 0 24 24"><path d="m14 7-5 5 5 5"/></svg></button>
     <button class="play" id="bPlay" aria-label="Abspielen"><svg viewBox="0 0 24 24" id="playIco"><path d="M7 4.5v15l13-7.5z"/></svg></button>
