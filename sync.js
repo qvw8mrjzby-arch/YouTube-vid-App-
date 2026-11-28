@@ -6,33 +6,18 @@
 const S = window.SOG; if (!S) return;
 const { $, esc, toast, fmtMB, sleep } = S;
 const KEY = 'sogcut.drive';
-const ST = Object.assign({ clientId: '', folder: '', last: 0, auto: true }, (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } })());
+const ST = Object.assign({ folder: '', last: 0, auto: true }, (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } })());
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(ST)); } catch (e) {} };
 const API = 'https://www.googleapis.com/drive/v3/', UP = 'https://www.googleapis.com/upload/drive/v3/files';
-let token = null, tokenExp = 0, tokenClient = null, busyNow = false, remoteCache = null;
-
-/* ---------- Anmeldung ---------- */
-function loadGIS() {
-  if (window.google && google.accounts && google.accounts.oauth2) return Promise.resolve();
-  return new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true; s.onload = res; s.onerror = () => rej(new Error('Google-Anmeldung konnte nicht geladen werden (offline?)')); document.head.appendChild(s); });
-}
-const signedIn = () => token && Date.now() < tokenExp - 60000;
-async function signIn(prompt) {
-  if (!ST.clientId) throw new Error('Erst die Google-Client-ID eintragen');
-  await loadGIS();
-  return new Promise((res, rej) => {
-    tokenClient = google.accounts.oauth2.initTokenClient({
-      client_id: ST.clientId, scope: 'https://www.googleapis.com/auth/drive.file',
-      callback: r => { if (r.error) return rej(new Error('Anmeldung abgelehnt: ' + r.error)); token = r.access_token; tokenExp = Date.now() + (r.expires_in || 3600) * 1000; res(); },
-      error_callback: e => rej(new Error(e && e.type === 'popup_closed' ? 'Anmeldefenster geschlossen' : 'Anmeldung fehlgeschlagen (Pop-ups erlaubt?)'))
-    });
-    tokenClient.requestAccessToken({ prompt: prompt || '' });
-  });
-}
+let busyNow = false, remoteCache = null, token = null;
+const G = () => window.SOGGoogle;
+const signedIn = () => G() && G().signedIn(['drive']);
+async function signIn() { token = await G().getToken(['drive'], true); }
 async function api(path, opt = {}) {
   if (!signedIn()) throw new Error('Nicht mit Google Drive angemeldet');
+  token = await G().getToken(['drive'], false);
   const r = await fetch(path.startsWith('http') ? path : API + path, { ...opt, headers: { Authorization: 'Bearer ' + token, ...(opt.headers || {}) } });
-  if (r.status === 401) { token = null; throw new Error('Google-Anmeldung abgelaufen – bitte neu verbinden'); }
+  if (r.status === 401) { G().drop(); throw new Error('Google-Anmeldung abgelaufen – bitte neu verbinden'); }
   if (!r.ok && r.status !== 308) { let m = r.statusText; try { const j = await r.json(); m = j.error && j.error.message || m; } catch (e) {} throw new Error('Drive: ' + m); }
   return r;
 }
@@ -87,7 +72,7 @@ async function uploadBig(meta, blob, onProg) {
 /* ---------- Sync ---------- */
 function setStatus(t) { const e = $('#drvStat'); if (e) e.textContent = t; }
 async function sync(manual) {
-  if (busyNow) return; if (!ST.clientId) return manual && toast('Google Drive ist noch nicht eingerichtet (Verbinden → Google Drive)');
+  if (busyNow) return; if (!G().clientId) return manual && toast('Google Drive ist noch nicht eingerichtet (Verbinden → Google Drive)');
   busyNow = true;
   try {
     if (!signedIn()) { if (!manual) return; await signIn(); }
@@ -127,7 +112,7 @@ async function sync(manual) {
 }
 /* Clip fehlt lokal → aus Drive laden (wird von app.js beim Öffnen aufgerufen) */
 async function fetchMedia(id) {
-  if (!ST.clientId) return null;
+  if (!G().clientId) return null;
   try {
     if (!signedIn()) await signIn();
     const remote = remoteCache && remoteCache.media.has(id) ? remoteCache : await listRemote();
@@ -154,23 +139,23 @@ function render() {
   const box = $('#drv'); if (!box) return;
   box.innerHTML = `<h3><span class="dot ${signedIn() ? 'on' : ''}"></span>Google Drive Sync</h3>
     <p>Projekte und Clips landen in deinem Drive im Ordner „SOG Cut“. Auf dem anderen Gerät einmal synchronisieren – Projekte erscheinen sofort, Clips laden beim Öffnen.</p>
-    ${ST.clientId ? '' : `<input type="text" id="drvId" placeholder="Google-OAuth-Client-ID (…apps.googleusercontent.com)" autocomplete="off">`}
+    ${G().clientId ? '' : `<input type="text" id="drvId" placeholder="Google-OAuth-Client-ID (…apps.googleusercontent.com)" autocomplete="off">`}
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
-      ${ST.clientId ? `<button class="btn red" id="drvSync">${signedIn() ? 'Jetzt synchronisieren' : 'Mit Google anmelden & synchronisieren'}</button><button class="btn sm ghost" id="drvAuto">Auto-Sync: ${ST.auto ? 'an' : 'aus'}</button><button class="btn sm ghost" id="drvReset">Client-ID ändern</button>` : '<button class="btn red" id="drvSave">Speichern</button>'}
+      ${G().clientId ? `<button class="btn red" id="drvSync">${signedIn() ? 'Jetzt synchronisieren' : 'Mit Google anmelden & synchronisieren'}</button><button class="btn sm ghost" id="drvAuto">Auto-Sync: ${ST.auto ? 'an' : 'aus'}</button><button class="btn sm ghost" id="drvReset">Client-ID ändern</button>` : '<button class="btn red" id="drvSave">Speichern</button>'}
     </div>
     <p class="note mono" id="drvStat">${ST.last ? 'Zuletzt synchron: ' + new Date(ST.last).toLocaleString('de-DE') : 'Noch nie synchronisiert.'}</p>
     <details class="note"><summary>Einmalig einrichten (5 Minuten, kostenlos)</summary>
       1. <a href="https://console.cloud.google.com" target="_blank" rel="noopener">console.cloud.google.com</a> → dasselbe Projekt wie dein Gemini-Schlüssel<br>
-      2. APIs &amp; Dienste → Bibliothek → <b>Google Drive API</b> aktivieren<br>
+      2. APIs &amp; Dienste → Bibliothek → <b>Google Drive API</b>, <b>YouTube Data API v3</b> und <b>YouTube Analytics API</b> aktivieren<br>
       3. OAuth-Zustimmungsbildschirm → Extern → App-Name „SOG Cut“ → bei Testnutzer deine Gmail-Adresse eintragen<br>
       4. Anmeldedaten → Anmeldedaten erstellen → <b>OAuth-Client-ID</b> → Webanwendung<br>
       5. Autorisierte JavaScript-Quellen: <span class="mono">${esc(location.origin)}</span><br>
-      6. Die Client-ID (endet auf .apps.googleusercontent.com) hier einfügen – auf iPad <b>und</b> PC.<br>
+      6. Die Client-ID (endet auf .apps.googleusercontent.com) hier einfügen – auf iPad <b>und</b> PC. Dieselbe Anmeldung nutzt auch die Kanal-Statistik.<br>
       SOG Cut sieht nur Dateien, die es selbst angelegt hat (Berechtigung drive.file).</details>`;
-  const sv = $('#drvSave'); if (sv) sv.onclick = () => { const v = $('#drvId').value.trim(); if (!/\.apps\.googleusercontent\.com$/.test(v)) return toast('Das sieht nicht wie eine Client-ID aus'); ST.clientId = v; save(); render(); };
+  const sv = $('#drvSave'); if (sv) sv.onclick = () => { const v = $('#drvId').value.trim(); if (!/\.apps\.googleusercontent\.com$/.test(v)) return toast('Das sieht nicht wie eine Client-ID aus'); G().setClientId(v); render(); };
   const sy = $('#drvSync'); if (sy) sy.onclick = async () => { await sync(true); render(); };
   const au = $('#drvAuto'); if (au) au.onclick = () => { ST.auto = !ST.auto; save(); render(); };
-  const rs = $('#drvReset'); if (rs) rs.onclick = () => { ST.clientId = ''; ST.folder = ''; token = null; save(); render(); };
+  const rs = $('#drvReset'); if (rs) rs.onclick = () => { G().setClientId(''); ST.folder = ''; save(); render(); };
 }
-window.SOGSync = { render, sync, fetchMedia, changed, get ready() { return !!ST.clientId; }, get signedIn() { return signedIn(); } };
+window.SOGSync = { render, sync, fetchMedia, changed, get ready() { return !!(G() && G().clientId); }, get signedIn() { return signedIn(); } };
 })();

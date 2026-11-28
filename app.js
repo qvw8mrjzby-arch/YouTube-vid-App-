@@ -1,7 +1,7 @@
 /* SOG Cut – Video-Editor (läuft komplett im Browser) */
 (() => {
 'use strict';
-const VERSION = '2.2.0';
+const VERSION = '3.0.0';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -24,7 +24,7 @@ const I = {
   back: '<path d="m15 6-6 6 6 6"/>', fit: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', home: '<path d="M3 11 12 4l9 7v9H3z"/><path d="M9 20v-6h6v6"/>', folder: '<path d="M3 7h6l2 2h10v10H3z"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>', gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   dots: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>', play: '<path d="M8 5v14l11-7z"/>', pause: '<path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/>',
-  len: '<path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4"/>', beat: '<path d="M3 12h3l2-6 4 12 2-6h7"/>', spark: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.7 2.3L22 18l-2.3.7L19 21l-.7-2.3L16 18l2.3-.7z"/>', pkg: '<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>', share: '<path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 12v8h14v-8"/>'
+  len: '<path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4"/>', beat: '<path d="M3 12h3l2-6 4 12 2-6h7"/>', chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>', mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>', wand: '<path d="M4 20 15 9M14 4v3M19 9h-3M17.5 5.5l-2 2M9 4.5l.8 1.7L11.5 7l-1.7.8L9 9.5l-.8-1.7L6.5 7l1.7-.8z"/>', cc: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 10.5a2 2 0 1 0 0 3M17 10.5a2 2 0 1 0 0 3"/>', spark: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.7 2.3L22 18l-2.3.7L19 21l-.7-2.3L16 18l2.3-.7z"/>', pkg: '<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>', share: '<path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 12v8h14v-8"/>'
 };
 const svg = (k, cls = 'i') => `<svg class="${cls}" viewBox="0 0 24 24">${I[k]}</svg>`;
 
@@ -284,8 +284,10 @@ function draw() {
     if (c.mo === 'in') zm = 1 + 0.14 * pr; else if (c.mo === 'out') zm = 1.14 - 0.14 * pr;
     else if (c.mo === 'punch') zm = 1 + 0.16 * Math.pow(Math.max(0, 1 - lt / 0.32), 2);
     else if (c.mo === 'pan') { zm = Math.max(1, 1.18 / (c.z || 1)); pxm = -0.8 + 1.6 * pr; }
+    if (c.tr === 'zoom' && lt < 0.35) zm *= 1 + 0.32 * Math.pow(1 - lt / 0.35, 2);
     const k = ((c.fit || P.fit) === 'cover' ? Math.max(W / s.w, H / s.h) : Math.min(W / s.w, H / s.h)) * (c.z || 1) * zm;
-    const dw = s.w * k, dh = s.h * k, ox = pxm * Math.max(0, dw - W) / 2, oy = (c.py || 0) * Math.max(0, dh - H) / 2;
+    const shake = c.tr === 'shake' && lt < 0.45 ? (1 - lt / 0.45) * W * 0.025 : 0;
+    const dw = s.w * k, dh = s.h * k, ox = pxm * Math.max(0, dw - W) / 2 + Math.sin(lt * 90) * shake, oy = (c.py || 0) * Math.max(0, dh - H) / 2 + Math.cos(lt * 70) * shake;
     const O = envAt(c._s, c._l, c.fi, c.fo, t);
     if (gl) {
       if (gc.width !== W || gc.height !== H) { gc.width = W; gc.height = H; }
@@ -300,6 +302,7 @@ function draw() {
       }
       ctx.drawImage(gc, 0, 0);
     } else if (ready) { try { ctx.globalAlpha = O; ctx.drawImage(fr, (W - dw) / 2 + ox, (H - dh) / 2 + oy, dw, dh); ctx.globalAlpha = 1; } catch (e) {} }
+    if (c.tr === 'flash' && lt < 0.3) { ctx.fillStyle = `rgba(255,255,255,${Math.pow(1 - lt / 0.3, 1.6).toFixed(3)})`; ctx.fillRect(0, 0, W, H); }
   } else if (c && !s) {
     ctx.fillStyle = '#e5243b'; ctx.font = `600 ${Math.round(H * .045)}px "Inter Tight",sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText('Clip fehlt auf diesem Gerät', W / 2, H / 2);
@@ -481,8 +484,9 @@ function _renderTL() {
   for (const a of P.texts.slice().sort((p, q) => p.start - q.start)) { let li = lanes.findIndex(e => e <= a.start + 0.001); if (li < 0) { li = lanes.length; lanes.push(0); } lanes[li] = a.start + a.dur; laneOf.set(a.id, li); }
   const nl = Math.max(1, lanes.length);
   h += row(P.texts, 'texts', tTop, 't', a => (a.sub ? '' : 'T  ') + a.text.replace(/\n/g, ' '), a => a.dur, a => a.start, a => nl > 1 ? `top:${laneOf.get(a.id) * rh / nl}px;height:${rh / nl - 1}px;bottom:auto;` : '');
-  h += row(P.music, 'music', mTop, 'm', a => '♪  ' + (SRC[a.src] ? SRC[a.src].name.replace(/\.\w+$/, '') : 'Audio fehlt'), a => a.out - a.in, a => a.start);
+  h += row(P.music, 'music', mTop, 'm', a => (a.vo ? '🎙  ' : '♪  ') + (SRC[a.src] ? SRC[a.src].name.replace(/\.\w+$/, '') : 'Audio fehlt'), a => a.out - a.in, a => a.start);
   track.innerHTML = h; tl.scrollLeft = t * pps; progX = tl.scrollLeft;
+  $('#tlhead').innerHTML = `<i style="top:${vTop}px;height:${vH}px" title="Video">${svg('play')}</i><i style="top:${tTop}px;height:${rh}px" title="Text">${svg('text')}</i><i style="top:${mTop}px;height:${rh}px" title="Audio">${svg('music')}</i>`;
 }
 tl.addEventListener('scroll', () => {
   if (EX || Math.abs(tl.scrollLeft - progX) < 2) return;
@@ -538,7 +542,7 @@ track.addEventListener('click', e => {
 /* ================= TOOLS ================= */
 function renderTools() {
   const x = find(); let L;
-  if (!x) L = [['add', 'Medien', addMedia], ['music', 'Musik', openMusic], ['text', 'Text', addText], ['filter', 'Look', openLookAll], ['format', 'Format', openFormat], ['exp', 'Export', openExport, 'hot']];
+  if (!x) L = [['add', 'Medien', addMedia], ['wand', 'KI', openAI, 'hot'], ['music', 'Musik', openMusic], ['text', 'Text', addText], ['cc', 'Untertitel', () => aiSubtitles()], ['mic', 'Voiceover', openVO], ['filter', 'Look', openLookAll], ['format', 'Format', openFormat], ['exp', 'Export', openExport, 'hot']];
   else if (sel.k === 'clips') L = [['back', '', desel], ['split', 'Teilen', split], ['del', 'Löschen', del], ['dup', 'Duplizieren', dup], ['left', 'Nach vorn', () => mv(-1)], ['right', 'Nach hinten', () => mv(1)], ['speed', 'Tempo', openSpeed], ['vol', 'Audio', openVol], ['filter', 'Filter', openFilter], ['adj', 'Anpassen', openAdj], ['crop', 'Zuschnitt', openCrop], ['fade', 'Blende', openFade]];
   else if (sel.k === 'music') L = [['back', '', desel], ['split', 'Teilen', split], ['del', 'Löschen', del], ['vol', 'Lautstärke', openVol], ['fade', 'Blende', openFade], ['beat', 'Auf Beat', openBeat], ['here', 'Hierhin', toHere], ['len', 'Videolänge', fitMusic]];
   else L = [['back', '', desel], ['edit', 'Bearbeiten', openTextEdit], ['del', 'Löschen', del], ['dup', 'Duplizieren', dup], ['here', 'Hierhin', toHere]];
@@ -650,7 +654,8 @@ function openCrop() {
 function openFade() {
   const x = find(), isM = sel.k === 'music', len = isM ? x.out - x.in : x._l, mx = Math.max(0.5, Math.floor(Math.min(5, len / 2) * 10) / 10);
   openSheet(isM ? 'Musik ein-/ausblenden' : 'Ein-/Ausblenden', slider('fi', 'Einblenden', 0, mx, x.fi || 0, 0.1, v => (+v).toFixed(1) + ' s') + slider('fo', 'Ausblenden', 0, mx, x.fo || 0, 0.1, v => (+v).toFixed(1) + ' s') +
-    `<p class="note">${isM ? 'Lautstärke wird sanft hoch- und runtergefahren.' : 'Bild und Ton blenden aus Schwarz ein und nach Schwarz aus.'}</p>`, r => {
+    `<p class="note">${isM ? 'Lautstärke wird sanft hoch- und runtergefahren.' : 'Bild und Ton blenden aus Schwarz ein und nach Schwarz aus.'}</p>` + (isM ? '' : '<div class="lab">Übergang am Clip-Anfang</div>' + chips('tr', [['none', 'Keiner'], ['flash', 'Weiß-Blitz'], ['zoom', 'Zoom-Einstieg'], ['shake', 'Shake']], x.tr || 'none') + '<button class="btn sm ghost" id="trAll">Auf alle Schnitte anwenden</button>'), r => {
+    if (!isM) { chipPick(r, 'tr', v => { commit(); x.tr = v; t = x._s + 0.001; refresh(); setPlay(true); }); r.querySelector('#trAll').onclick = () => { commit(); P.clips.forEach((c, i) => { if (i) c.tr = x.tr || 'none'; }); toast('Übergang auf alle Schnitte gelegt'); refresh(); }; }
     live(r, 'fi', v => x.fi = v, v => (+v).toFixed(1) + ' s'); live(r, 'fo', v => x.fo = v, v => (+v).toFixed(1) + ' s');
   });
 }
@@ -692,6 +697,90 @@ function addMusic(list) {
   if (!list.length) return; commit(); let first = null;
   for (const s of list) { if (!s.dur) continue; const out = CT ? Math.min(s.dur, Math.max(1, CT - t)) : s.dur; const m = { id: uid(), src: s.id, start: t, in: 0, out, vol: 1, fi: 0, fo: CT && s.dur > CT - t ? 1.5 : 0 }; P.music.push(m); first = first || m; }
   if (first) sel = { k: 'music', id: first.id }; closeSheet(); ensureAC(); refresh(); list.forEach(audioInfo);
+}
+/* ----- KI im Editor ----- */
+const AIX = () => window.SOGAgent && window.SOGAgent.ai;
+function openAI() {
+  const ai = AIX(), on = ai && ai.CFG.provider === 'gemini' && ai.CFG.gKey;
+  openSheet('KI-Werkzeuge', `<div class="col">
+    <button class="btn red" id="kiSub">${svg('cc')} Untertitel automatisch (Gemini)</button>
+    <button class="btn ghost" id="kiSil">${svg('split')} Stille &amp; Pausen rausschneiden</button>
+    <button class="btn ghost" id="kiBeat">${svg('beat')} Clips auf den Beat der Musik legen</button>
+    <button class="btn ghost" id="kiPunch">${svg('crop')} Zoom-Punch auf jeden 2. Schnitt</button></div>
+    <p class="note">${on ? 'Gemini ist verbunden.' : 'Für Untertitel unter „Social & KI“ den Google-Schlüssel eintragen.'} Stille entfernen, Beat-Schnitt und Zoom-Punch laufen ohne KI direkt auf deinem Gerät.</p>`, r => {
+    r.querySelector('#kiSub').onclick = () => aiSubtitles();
+    r.querySelector('#kiSil').onclick = () => removeSilence();
+    r.querySelector('#kiBeat').onclick = () => { const m = P.music[0]; if (!m) return toast('Erst Musik hinzufügen'); sel = { k: 'music', id: m.id }; renderTL(); renderTools(); openBeat(); };
+    r.querySelector('#kiPunch').onclick = () => { if (P.clips.length < 2) return toast('Erst mehrere Clips oder Schnitte'); commit(); P.clips.forEach((c, i) => { if (i % 2 === 1) c.mo = 'punch'; }); closeSheet(); refresh(); toast('Zoom-Punch auf jeden zweiten Schnitt'); };
+  });
+}
+async function aiSubtitles() {
+  const ai = AIX(); if (!ai || ai.CFG.provider !== 'gemini' || !ai.CFG.gKey) return toast('Untertitel brauchen Gemini: Social & KI → Google-Schlüssel eintragen', 5000);
+  if (!P.clips.length) return toast('Erst Clips hinzufügen');
+  closeSheet(); busy(true, 'Ton wird vorbereitet …');
+  try {
+    const buf = await mixOffline(16000, { music: false });
+    busy(true, 'Gemini hört zu und schreibt Untertitel …');
+    const txt = await ai.gemini([{ inlineData: { mimeType: 'audio/wav', data: ai.b64(ai.wavFromBuffer(buf, D)) } }, { text: `Transkribiere alles Gesprochene in dieser ${D.toFixed(1)} Sekunden langen Tonspur wortgetreu in der Originalsprache. Teile es in kurze Untertitel-Zeilen mit höchstens 6 Wörtern. Zeiten in Sekunden ab 0. Musik und Geräusche nicht beschriften. Antworte nur mit JSON: {"untertitel":[{"start":0,"end":0,"text":""}]}` }], true, 8192);
+    const j = ai.parseJSON(txt), list = (j.untertitel || []).filter(u => u.text && isFinite(+u.start) && isFinite(+u.end) && +u.end > +u.start);
+    if (!list.length) { busy(false); return toast('Keine Sprache erkannt'); }
+    commit(); P.texts = P.texts.filter(x => !x.sub);
+    const y = P.aspect === '16:9' ? 84 : 70, size = P.aspect === '16:9' ? 5.5 : 5.2;
+    for (const u of list) P.texts.push({ id: uid(), start: +(+u.start).toFixed(2), dur: +Math.max(0.3, Math.min(D, +u.end) - +u.start).toFixed(2), text: String(u.text).slice(0, 90), size, color: '#ffffff', x: 50, y, bold: true, bg: false, st: true, font: 'inter', anim: 'none', sub: true });
+    busy(false); refresh(); toast(list.length + ' Untertitel eingefügt – antippen zum Bearbeiten');
+  } catch (e) { busy(false); toast(e.message, 5000); }
+}
+const silCache = new Map();
+async function removeSilence() {
+  const ai = AIX(); if (!ai) return;
+  const vids = P.clips.filter(c => SRC[c.src] && SRC[c.src].kind === 'video'); if (!vids.length) return toast('Keine Videoclips');
+  closeSheet(); busy(true, 'Pausen werden gesucht …');
+  try {
+    const plan = [];
+    for (const c of P.clips) {
+      const s = SRC[c.src]; if (!s || s.kind !== 'video') { plan.push([c, null]); continue; }
+      let b = silCache.get(s.id);
+      if (!b) { try { b = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(await s.file.arrayBuffer()); } catch (e) { b = null; } silCache.set(s.id, b); }
+      plan.push([c, b ? ai.silenceKeep(b, c.in, c.out, 0.5, 0.1) : null]);
+    }
+    commit(); let removed = 0; const out = [];
+    for (const [c, keep] of plan) {
+      if (!keep || (keep.length === 1 && keep[0][0] - c.in < 0.05 && c.out - keep[0][1] < 0.05)) { out.push(c); continue; }
+      const gaps = []; let prev = c.in; for (const [a, b] of keep) { if (a - prev > 0.01) gaps.push([prev, a]); prev = b; } if (c.out - prev > 0.01) gaps.push([prev, c.out]);
+      for (const [a, b] of gaps.slice().reverse()) { const pt = c._s + (b - c.in) / c.speed; rippleAfter(pt, -(b - a) / c.speed); removed += (b - a) / c.speed; }
+      keep.forEach(([a, b], i) => { const n = { ...JSON.parse(JSON.stringify(c)), id: i ? uid() : c.id, in: +a.toFixed(3), out: +b.toFixed(3), fi: i ? 0 : c.fi, fo: i === keep.length - 1 ? c.fo : 0, tr: i ? 'none' : c.tr }; out.push(n); });
+    }
+    P.clips = out; busy(false); refresh(); toast(removed > 0.2 ? `${fmt(removed, 1)} s Pausen rausgeschnitten` : 'Keine längeren Pausen gefunden');
+  } catch (e) { busy(false); toast(e.message, 5000); }
+}
+/* ----- Voiceover ----- */
+let vo = null;
+function openVO() {
+  if (!navigator.mediaDevices || !window.MediaRecorder) return toast('Aufnahme wird von diesem Browser nicht unterstützt');
+  openSheet('Voiceover', `<p class="note">Stell den Playhead an die Startstelle. Beim Aufnehmen läuft das Video mit, damit du passend sprechen kannst. Kopfhörer verhindern Echo.</p>
+    <button class="btn red" id="voGo" style="width:100%;min-height:56px;font-size:17px">${svg('mic')} Aufnahme starten</button><p class="note mono" id="voT"></p>`, r => {
+    r.querySelector('#voGo').onclick = async () => {
+      if (vo) return stopVO();
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+        const mime = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find(m => MediaRecorder.isTypeSupported(m)) || '';
+        const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : {}); const chunks = [];
+        rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+        vo = { rec, stream, chunks, t0: t, mime: rec.mimeType || mime, started: performance.now() };
+        rec.start(500); unlockAll(); if (D) setPlay(true);
+        r.querySelector('#voGo').innerHTML = svg('pause') + ' Stopp'; vo.iv = setInterval(() => { const e = $('#voT'); if (e) e.textContent = '● Aufnahme ' + fmt((performance.now() - vo.started) / 1000, 1); }, 200);
+      } catch (e) { toast('Kein Mikrofon-Zugriff: ' + e.message, 5000); }
+    };
+  });
+}
+async function stopVO() {
+  const v = vo; vo = null; clearInterval(v.iv); setPlay(false);
+  await new Promise(r => { v.rec.onstop = r; v.rec.stop(); }); v.stream.getTracks().forEach(tr => tr.stop());
+  const ext = v.mime.includes('mp4') ? 'm4a' : 'webm', n = P.music.filter(m => m.vo).length + 1;
+  const file = new File(v.chunks, `Voiceover ${n}.${ext}`, { type: v.mime.split(';')[0] || 'audio/webm' });
+  const [s] = await importFiles([file]); if (!s) return toast('Aufnahme konnte nicht gespeichert werden');
+  commit(); P.music.push({ id: uid(), src: s.id, start: v.t0, in: 0, out: s.dur || (performance.now() - v.started) / 1000, vol: 1, fi: 0, fo: 0, vo: true });
+  closeSheet(); refresh(); toast('Voiceover eingefügt');
 }
 function openFormat() {
   openSheet('Format', chips('ar', [['16:9', 'YouTube 16:9'], ['9:16', 'Shorts / Reels 9:16'], ['4:5', 'Instagram 4:5'], ['1:1', 'Quadrat 1:1']], P.aspect) + '<div class="lab">Clips standardmäßig</div>' + chips('fi', [['contain', 'Ganz zeigen (Balken)'], ['cover', 'Bild füllen']], P.fit) + '<div class="lab">Safe-Zone (nur 9:16, nur Vorschau)</div>' + chips('sz', [['0', 'Aus'], ['1', 'TikTok/Reels-Bereiche zeigen']], P.safe ? '1' : '0'), r => {
@@ -832,7 +921,7 @@ function rampEnv(param, st, len, vol, fi, fo) {
   param.setValueAtTime(fi > 0 ? 0 : vol, st); if (fi > 0) param.linearRampToValueAtTime(vol, st + fi);
   if (fo > 0) { param.setValueAtTime(vol, Math.max(st + (fi || 0), st + len - fo)); param.linearRampToValueAtTime(0, st + len); }
 }
-async function mixOffline(sr) {
+async function mixOffline(sr, opt = {}) {
   const oc = new OfflineAudioContext(2, Math.max(1, Math.ceil(D * sr)), sr);
   for (const c of P.clips) {
     const s = SRC[c.src]; if (!s || s.kind !== 'video' || c.vol <= 0) continue;
@@ -840,7 +929,7 @@ async function mixOffline(sr) {
     const n = oc.createBufferSource(); n.buffer = b; n.playbackRate.value = c.speed; const g = oc.createGain();
     rampEnv(g.gain, c._s, c._l, c.vol, c.fi, c.fo); n.connect(g); g.connect(oc.destination); n.start(c._s, c.in); n.stop(c._s + c._l);
   }
-  for (const m of P.music) {
+  for (const m of (opt.music === false ? [] : P.music)) {
     const s = SRC[m.src]; if (!s) continue; const b = await decodeAudio(s, oc); if (!b) continue;
     const len = Math.min(m.out - m.in, D - m.start); if (len <= 0) continue;
     const n = oc.createBufferSource(); n.buffer = b; const g = oc.createGain();
@@ -919,16 +1008,17 @@ function exportThumb() {
 function saveBlob(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 120000); }
 
 /* ================= PROJECTS / HOME ================= */
-const NAV = [['start', 'Start', 'home'], ['projects', 'Projekte', 'folder'], ['social', 'Social & KI', 'spark'], ['music', 'Musik', 'music'], ['connect', 'Verbinden', 'link'], ['settings', 'Einstellungen', 'gear']];
+const MOBILE_HIDE = ['settings'];
+const NAV = [['start', 'Start', 'home'], ['projects', 'Projekte', 'folder'], ['social', 'Social & KI', 'spark'], ['kanal', 'Kanal', 'chart'], ['music', 'Musik', 'music'], ['connect', 'Verbinden', 'link'], ['settings', 'Einstellungen', 'gear']];
 const FMT = [['16:9', 'YouTube', 'Querformat'], ['9:16', 'Shorts / Reels', 'Hochformat'], ['4:5', 'Instagram', 'Feed 4:5'], ['1:1', 'Quadrat', '1:1']];
 let page = 'start';
 function renderNav() {
   const h = NAV.map(([k, l, ic]) => `<button class="nav${k === page ? ' on' : ''}" data-go="${k}">${svg(ic)}<span>${l}</span></button>`).join('');
   $('#sideNav').innerHTML = `<div class="brand"><div class="mark"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></div><b>SOG<i>.</i>CUT</b></div>${h}<div class="foot mono">v${VERSION}</div>`;
-  $('#tabNav').innerHTML = h;
+  $('#tabNav').innerHTML = NAV.filter(n => !MOBILE_HIDE.includes(n[0]) || n[0] === page).map(([k, l, ic]) => `<button class="nav${k === page ? ' on' : ''}" data-go="${k}">${svg(ic)}<span>${l.replace(' & KI', '')}</span></button>`).join('');
 }
 function go(p) { page = p; $$('.page').forEach(s => s.hidden = s.dataset.page !== p); renderNav(); $('.hmain').scrollTop = 0; renderPage(); }
-document.addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (g) go(g.dataset.go); });
+document.addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (!g) return; if (g.dataset.mode && window.SOGAgent) window.SOGAgent.setMode(g.dataset.mode); if (!$('#editor').hidden) closeEditor(); go(g.dataset.go); });
 async function renderPage() {
   if (page === 'start' || page === 'projects') {
     const list = (await dbAll('projects')).sort((a, b) => b.updated - a.updated);
@@ -941,6 +1031,8 @@ async function renderPage() {
   if (page === 'music') renderLib();
   if (page === 'connect' && window.SOGSync) window.SOGSync.render();
   if (page === 'social' && window.SOGAgent) window.SOGAgent.render();
+  if (page === 'kanal' && window.SOGStats) window.SOGStats.render();
+  if (page === 'start') { const sn = $('#snap'); if (sn) sn.innerHTML = window.SOGStats ? window.SOGStats.snapshot() : ''; }
   if (page === 'settings') renderSettings();
 }
 async function renderStrip(n) {

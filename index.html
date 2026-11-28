@@ -198,6 +198,54 @@ textarea{min-height:74px;resize:vertical}
 #busy.on{display:flex}
 @media (max-width:600px){.etop .btn{padding:0 12px}#tc{font-size:12px;margin-left:4px}.trans .ib{width:40px}.play{width:46px;height:46px}.hide-s,#bPrevF,#bNextF{display:none}}
 @media (max-width:430px){#bZo,#bZi{display:none}}
+/* ---------- DESIGN-UPGRADE ---------- */
+body:after{content:"";position:fixed;inset:0;pointer-events:none;z-index:70;opacity:.035;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E")}
+.newbtn:before{content:"";position:absolute;inset:-40%;background:conic-gradient(from 0deg,transparent,#ffffff2a,transparent 30%,#ff9aa64d,transparent 60%);animation:spin 9s linear infinite;pointer-events:none}
+.newbtn>*{position:relative;z-index:1}
+@keyframes spin{to{transform:rotate(1turn)}}
+.btn.red{background:linear-gradient(135deg,#ff3b4f,#d01427);box-shadow:0 6px 22px #e5243b40,inset 0 1px 0 #ffffff30}
+.btn.red:hover{background:linear-gradient(135deg,#ff4d60,#e01a2e)}
+.panel{background:linear-gradient(180deg,#15151a,#111114);box-shadow:inset 0 1px 0 #ffffff08}
+.aiacts{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-bottom:26px}
+.aia{position:relative;overflow:hidden;text-align:left;border-radius:18px;padding:18px;background:linear-gradient(160deg,#1b1b21,#121215);border:1px solid var(--line);display:flex;flex-direction:column;gap:6px;transition:transform .15s,border-color .15s}
+.aia:hover{border-color:#e5243b66;transform:translateY(-2px)}
+.aia:after{content:"";position:absolute;right:-30px;top:-30px;width:120px;height:120px;border-radius:50%;background:radial-gradient(#e5243b33,transparent 70%)}
+.aia i{font-style:normal;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:linear-gradient(135deg,#ff3b4f,#9e0f1c);color:#fff;font-size:18px;margin-bottom:4px}
+.aia b{font-size:16px}.aia small{color:var(--mut);font-size:13px}
+.snap{width:100%;display:flex;align-items:center;gap:14px;text-align:left;padding:14px 16px;border-radius:16px;background:var(--p1);border:1px solid var(--line);margin-bottom:26px}
+.snap img{width:44px;height:44px;border-radius:50%;background:#222}.snap span{flex:1;display:flex;flex-direction:column;gap:2px}.snap small{color:var(--mut);font-size:12px}
+#tlhead{position:absolute;left:0;top:0;bottom:0;width:38px;pointer-events:none;z-index:5;background:linear-gradient(90deg,var(--p1) 60%,transparent)}
+#tlhead i{position:absolute;left:8px;display:grid;place-items:center;width:22px;color:#6f6f7b}
+#tlhead svg.i{width:16px;height:16px}
+.it{border-radius:10px;box-shadow:inset 0 0 0 1px #ffffff12}
+.it.s{box-shadow:inset 0 0 0 2px #fff,0 0 0 3px #e5243b88,0 6px 24px #e5243b44}
+#ph{background:linear-gradient(#ff5468,#fff 30%)}
+.tb.hot svg{filter:drop-shadow(0 0 8px #e5243b99)}
+.modes{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:4px 0 6px}
+.mode{text-align:left;padding:14px;border-radius:14px;border:1px solid var(--line);background:var(--p2);display:flex;flex-direction:column;gap:4px}
+.mode small{color:var(--mut);font-size:12.5px}.mode.on{border-color:var(--acc);background:linear-gradient(160deg,#e5243b26,#18181d);box-shadow:0 0 0 1px var(--acc)}
+.rules pre{white-space:pre-wrap;font:500 12px/1.6 var(--mono);color:#cfcfd6;background:#0a0a0c;border:1px solid var(--line);border-radius:10px;padding:12px;margin:8px 0 0}
+@media (max-width:600px){.modes{grid-template-columns:1fr}}
+/* Kanal */
+.chav{width:56px;height:56px;border-radius:50%}
+.tag{font-size:11px;font-weight:700;color:var(--ok);border:1px solid #3ddc9755;border-radius:999px;padding:2px 8px;margin-left:6px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:14px}
+.kpi{background:linear-gradient(160deg,#1a1a20,#121215);border:1px solid var(--line);border-radius:18px;padding:16px;display:flex;flex-direction:column;gap:2px}
+.kpi small{color:var(--mut);font-size:12px}.kpi b{font-size:30px;font-weight:800;letter-spacing:-.5px}.kpi span{color:#b9b9c3;font-size:12.5px}
+.stc{width:100%;height:240px;display:block}
+.leg{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:#cfcfd6;margin-top:6px}.leg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.vr{display:flex;gap:12px;align-items:center;padding:8px;border-radius:12px;color:var(--ink);text-decoration:none}
+.panel a.vr,.panel .vt td a{color:var(--ink)}.vr:hover{background:var(--p2)}.vr img{width:112px;aspect-ratio:16/9;object-fit:cover;border-radius:8px;flex:none;background:#000}
+.vr span{display:flex;flex-direction:column;gap:2px;min-width:0}.vr b{font-size:14px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.vr small{font-size:12px;color:var(--mut)}
+.rk{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;font:700 13px var(--mono);flex:none}.rk.g{background:#3ddc9722;color:var(--ok)}.rk.b{background:#e5243b22;color:var(--acc2)}
+.ok{color:var(--ok)!important}.bad{color:var(--acc2)!important}
+.coach .ct{white-space:pre-wrap;color:#d6d6dc;font-size:14.5px}.coach h4{margin:14px 0 4px;font-size:13px;color:var(--acc2);letter-spacing:.2px}
+.vt{width:100%;border-collapse:collapse;font-size:13.5px;-webkit-user-select:text;user-select:text}
+.vt th{text-align:left;color:var(--mut);font-weight:600;padding:8px;border-bottom:1px solid var(--line);cursor:pointer;white-space:nowrap}.vt th.on{color:var(--ink)}
+.vt td{padding:8px;border-bottom:1px solid #1c1c22;white-space:nowrap}.vt td:first-child{white-space:normal;min-width:240px}.vt td a{color:var(--ink);text-decoration:none}
+.vt td:not(:first-child){font-variant-numeric:tabular-nums}
+.pilltag{font:600 10px var(--mono);color:var(--mut);background:var(--p3);border-radius:6px;padding:1px 6px;margin-left:4px}
+.scroll{overflow-x:auto}
 /* ---------- SOCIAL & KI ---------- */
 #cv{touch-action:none}
 .it .bt{position:absolute;top:0;bottom:0;width:1px;background:#ffd23fb0;pointer-events:none}
@@ -242,9 +290,17 @@ textarea{min-height:74px;resize:vertical}
         <button class="newbtn" id="newMain"><div class="plus"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></div><div><h2>Neues Video</h2><span>Clips wählen, Format wird automatisch erkannt</span></div></button>
         <div class="fmts" id="fmts"></div>
       </div>
+      <div class="sec"><h3>KI-Studio</h3></div>
+      <div class="aiacts">
+        <button class="aia" data-go="social" data-mode="shorts"><i>✂</i><b>Shorts aus langem Video</b><small>Beste Momente finden, 9:16, Hook, Jump-Cuts, Untertitel</small></button>
+        <button class="aia" data-go="social" data-mode="autocut"><i>▶</i><b>YouTube-Video automatisch schneiden</b><small>Pausen und Versprecher raus, Kapitel und Titel-Ideen</small></button>
+        <button class="aia" data-go="kanal"><i>↗</i><b>Kanal-Check</b><small>Beste und schwächste Videos, Bindung, KI-Coach</small></button>
+      </div>
+      <div id="snap"></div>
       <div class="sec"><h3>Weitermachen</h3><button class="btn sm ghost" data-go="projects">Alle Projekte</button></div>
       <div id="recent"></div>
       <div class="strip" id="strip"></div>
+      <p class="note"><button class="btn sm ghost" data-go="settings">Einstellungen</button></p>
     </section>
     <section class="page" data-page="projects" hidden>
       <div class="ph"><div><h1>Projekte</h1><p>Alle Videos auf diesem Gerät. Über „Paket“ nimmst du ein Projekt mit allen Clips auf ein anderes Gerät mit.</p></div>
@@ -252,6 +308,7 @@ textarea{min-height:74px;resize:vertical}
       <div id="allp"></div>
     </section>
     <section class="page" data-page="social" hidden><div id="soc"></div></section>
+    <section class="page" data-page="kanal" hidden><div id="stats"></div></section>
     <section class="page" data-page="music" hidden>
       <div class="ph"><div><h1>Musik</h1><p>Deine Sound-Bibliothek. Einmal importiert, in jedem Projekt mit einem Tipp drin.</p></div><button class="btn red" id="libAdd">+ Audio importieren</button></div>
       <div id="lib"></div>
@@ -312,7 +369,7 @@ textarea{min-height:74px;resize:vertical}
     <button class="ib" id="bZo" aria-label="Rauszoomen"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5M8 11h6"/></svg></button>
     <button class="ib" id="bZi" aria-label="Reinzoomen"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5M8 11h6M11 8v6"/></svg></button>
   </div>
-  <div id="tlw"><div id="tl"><div id="track"></div></div><div id="ph"></div></div>
+  <div id="tlw"><div id="tl"><div id="track"></div></div><div id="tlhead"></div><div id="ph"></div></div>
   <div id="tools"></div>
 </div>
 
@@ -326,7 +383,9 @@ textarea{min-height:74px;resize:vertical}
 <input type="file" id="fPkg" accept=".sogcut,application/octet-stream" hidden>
 <script src="mux.js"></script>
 <script src="app.js"></script>
+<script src="google.js"></script>
 <script src="sync.js"></script>
+<script src="stats.js"></script>
 <script src="agent.js"></script>
 </body>
 </html>

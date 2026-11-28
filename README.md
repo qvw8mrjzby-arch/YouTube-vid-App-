@@ -13,7 +13,10 @@ Video-Editor im Browser – für YouTube, Shorts und Reels. Läuft auf iPad, iPh
 - Formate 16:9, 9:16, 4:5, 1:1
 - Export als MP4 in 1080p, 2K und 4K, 30 oder 60 fps
 - **Social & KI:** SOG Agent macht aus langen Videos fertige 9:16-Shorts (Gemini sieht und hört das Video, schreibt Hooks, Captions, Hashtags und Untertitel; alternativ Claude oder ohne KI)
-- Kanal-Analyse über die YouTube Data API, Live-Status in den Jarvis-HUD-Ordner (PC)
+- **YouTube-Video automatisch schneiden:** Pausen und Versprecher raus, Kapitel, Titel-Ideen (Gemini oder lokal per Stille-Erkennung)
+- **Kanal-Statistik:** beste und schwächste Uploads, Zuschauerbindung, Abos pro Video, 28-Tage-Zahlen, KI-Coach (YouTube Analytics API)
+- Editor-KI: Untertitel auf Knopfdruck, Stille entfernen, Beat-Schnitt, Zoom-Punch; Übergänge (Blitz, Zoom, Shake); Voiceover-Aufnahme
+- Live-Status in den Jarvis-HUD-Ordner (PC)
 - **Sync über Google Drive** zwischen iPad und PC, alternativ Paketdatei (.sogcut)
 
 ## Als App installieren

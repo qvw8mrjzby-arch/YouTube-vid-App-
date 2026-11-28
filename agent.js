@@ -5,7 +5,7 @@
 const S = window.SOG; if (!S) return;
 const { $, esc, uid, clamp, fmtShort, fmtMB, sleep, isIOS, toast, svg } = S;
 const AIKEY = 'sogcut.ai';
-const CFG = Object.assign({ provider: 'gemini', gKey: '', gModel: '', gModels: [], key: '', model: 'claude-sonnet-5-5', ytKey: '', handle: '', about: '', insights: null, count: 5, len: 30, hook: true, subs: true, look: 'gym' }, (() => { try { return JSON.parse(localStorage.getItem(AIKEY)) || {}; } catch (e) { return {}; } })());
+const CFG = Object.assign({ provider: 'gemini', gKey: '', gModel: '', gModels: [], key: '', model: 'claude-sonnet-5-5', ytKey: '', handle: '', about: '', insights: null, count: 5, len: 30, hook: true, subs: true, look: 'gym', mode: 'shorts', jump: true }, (() => { try { return JSON.parse(localStorage.getItem(AIKEY)) || {}; } catch (e) { return {}; } })());
 const save = () => { try { localStorage.setItem(AIKEY, JSON.stringify(CFG)); } catch (e) {} };
 const MODELS = [['claude-sonnet-5-5', 'Sonnet 5.5 · beste Auswahl'], ['claude-haiku-5-5', 'Haiku 5.5 · günstiger']];
 let running = null, logLines = [], lastPct = 0, results = [];
@@ -64,6 +64,35 @@ async function claude(content, system, maxTokens = 1800) {
     throw new Error('Claude-Fehler: ' + msg);
   }
   return (j.content || []).filter(c => c.type === 'text').map(c => c.text).join('');
+}
+/* ================= SCHNITT-WISSEN ================= */
+const RULES_SHORT = `SCHNITT-REGELN FÜR SHORTS/REELS:
+1. Hook in den ersten 1–2 Sekunden: mit dem stärksten Moment, einer Aussage oder Action einsteigen – nie mit Anlauf, Begrüßung oder Stille.
+2. Tote Luft raus: Pausen über 0,4 s, Ähs, Versprecher, Wiederholungen und Leerlauf zwischen Sätzen wegschneiden (Jump-Cuts).
+3. Alle 2–4 Sekunden ein visueller Wechsel (Schnitt oder Zoom-Punch), damit die Aufmerksamkeit bleibt.
+4. Zoom-Punch auf Betonungen, Pointen, schwere Wiederholungen und Reaktionen.
+5. Jeder Clip erzählt einen Gedanken komplett: nicht mitten im Satz anfangen oder aufhören; das Ende darf auf den Anfang zurückführen (Loop).
+6. Länge: so kurz wie möglich, so lang wie nötig – lieber 20 starke als 45 zähe Sekunden.
+7. Untertitel immer: viele schauen ohne Ton.`;
+const RULES_LONG = `SCHNITT-REGELN FÜR YOUTUBE-VIDEOS:
+1. Intro in 15 Sekunden auf den Punkt: zeigen, worum es geht, keine lange Begrüßung.
+2. Pausen, Versprecher, doppelte Takes, Warten zwischen Sätzen und langweilige Wiederholungen raus.
+3. Spannende Teile (Höhepunkte, Erklärungen, Reaktionen) bleiben vollständig drin.
+4. Tempo halten: lange gleichförmige Passagen kürzen, Übergänge sauber auf Satzenden.
+5. Kapitel mit klaren Titeln für die YouTube-Beschreibung.`;
+function silenceKeep(buf, from, to, minSil = 0.55, pad = 0.12) { // Stille-Erkennung: gibt zu behaltende Abschnitte (Sekunden) zurück
+  const L = buf.getChannelData(0), sr = buf.sampleRate, win = Math.round(sr * 0.05), a = Math.floor(from * sr), b = Math.min(L.length, Math.floor(to * sr));
+  const rms = []; for (let i = a; i < b; i += win) { let e = 0, c = 0; for (let j = i; j < Math.min(b, i + win); j += 2) { e += L[j] * L[j]; c++; } rms.push(Math.sqrt(e / Math.max(1, c))); }
+  if (!rms.length) return [[from, to]];
+  const srt = rms.slice().sort((x, y) => x - y), floor = srt[Math.floor(srt.length * .1)], loud = srt[Math.floor(srt.length * .9)], thr = Math.max(0.004, floor + (loud - floor) * 0.12);
+  const keep = []; let st = null, quiet = 0;
+  for (let i = 0; i <= rms.length; i++) {
+    const t = from + i * 0.05, on = i < rms.length && rms[i] > thr;
+    if (on) { if (st == null) st = Math.max(from, t - pad); quiet = 0; }
+    else if (st != null) { quiet += 0.05; if (quiet >= minSil || i === rms.length) { keep.push([st, Math.min(to, t - quiet + 0.05 + pad)]); st = null; quiet = 0; } }
+  }
+  const merged = []; for (const k of keep) { if (k[1] - k[0] < 0.25) continue; const l = merged[merged.length - 1]; if (l && k[0] - l[1] < 0.15) l[1] = k[1]; else merged.push(k); }
+  return merged.length ? merged : [[from, to]];
 }
 /* ================= GEMINI ================= */
 const GAPI = 'https://generativelanguage.googleapis.com/v1beta/';
@@ -220,6 +249,80 @@ function cardThumb(frame, s, px) {
   return new Promise(r => { if (!frame) return r(''); const im = new Image(); im.onload = () => { const c = document.createElement('canvas'); c.width = 180; c.height = 320; const g = c.getContext('2d'); const k = Math.max(180 / im.width, 320 / im.height); const dw = im.width * k; const ox = px * Math.max(0, dw - 180) / 2; g.drawImage(im, (180 - dw) / 2 + ox, (320 - im.height * k) / 2, dw, im.height * k); r(c.toDataURL('image/jpeg', 0.75)); }; im.onerror = () => r(''); im.src = frame; });
 }
 
+/* ================= CLIPS BAUEN ================= */
+function segmentsFor(c, loud, dur) {
+  const st = c.start, en = Math.min(dur, c.start + c.len); let segs = null;
+  if (c.ai && Array.isArray(c.ai.segmente) && c.ai.segmente.length) {
+    segs = c.ai.segmente.map(g => [clamp(+g.start, st, en), clamp(+g.end, st, en)]).filter(g => isFinite(g[0]) && isFinite(g[1]) && g[1] - g[0] >= 0.3).sort((a, b) => a[0] - b[0]);
+    const m = []; for (const g of segs) { const l = m[m.length - 1]; if (l && g[0] <= l[1]) l[1] = Math.max(l[1], g[1]); else m.push(g); } segs = m;
+    if (!segs.length || segs.reduce((a, g) => a + g[1] - g[0], 0) < Math.min(5, (en - st) * 0.3)) segs = null;
+  }
+  if (!segs && CFG.jump && loud && loud.buf) segs = silenceKeep(loud.buf, st, en, 0.45, 0.1);
+  return segs && segs.length ? segs : [[st, en]];
+}
+function buildClips(s, segs, c, px) {
+  const zooms = c.ai && Array.isArray(c.ai.zooms) ? c.ai.zooms.map(Number).filter(isFinite) : [];
+  const out = []; let k = 0;
+  for (const [a, b] of segs) {
+    const cuts = [a, ...zooms.filter(z => z > a + 0.4 && z < b - 0.4), b];
+    for (let i = 0; i < cuts.length - 1; i++) {
+      const clip = S.newClip(s); clip.in = +cuts[i].toFixed(3); clip.out = +cuts[i + 1].toFixed(3); clip.fit = 'cover'; clip.px = +px.toFixed(2);
+      if (CFG.look !== 'none') clip.fx.p = CFG.look;
+      if (i > 0) clip.mo = 'punch';
+      else if (CFG.jump && segs.length > 1 && k % 2 === 1) clip.z = 1.12; // Jump-Cut: abwechselnd leicht reingezoomt
+      out.push(clip);
+    }
+    k++;
+  }
+  out[out.length - 1].fo = 0.25;
+  return out;
+}
+async function autoCut(s, dur, loud, vis, ctxt, useG) {
+  let keep = null, chapters = [], titles = [], desc = '';
+  if (useG) {
+    log(`Gemini (${CFG.gModel}) schneidet das ganze Video …`, 'denkt', 64);
+    try {
+      const parts = [{ text: `Video "${s.name}", Länge ${dur.toFixed(1)} Sekunden. Es folgen ${vis.frames.length} Einzelbilder mit Zeitstempel${loud && loud.buf ? ' und danach die komplette Tonspur' : ''}.` }];
+      for (const f of vis.frames) { parts.push({ text: `[${f.t.toFixed(1)} s]` }); parts.push({ inlineData: { mimeType: 'image/jpeg', data: f.data } }); }
+      if (loud && loud.buf) { parts.push({ text: 'Tonspur, beginnt bei 0 s:' }); parts.push({ inlineData: { mimeType: 'audio/wav', data: b64(wavFromBuffer(loud.buf, dur)) } }); }
+      parts.push({ text: `${ctxt}
+
+${RULES_LONG}
+
+Schneide dieses Rohvideo zu einem fertigen YouTube-Video nach den Regeln. Gib zurück:
+- behalten: alle Abschnitte, die drinbleiben, chronologisch {start, end} in Sekunden (genau auf Satzanfänge/-enden)
+- kapitel: {start (Sekunden im Rohvideo), titel} – 3 bis 8 Kapitel
+- titel_ideen: 3 YouTube-Titel auf Deutsch, nur was wirklich im Video passiert
+- beschreibung: 2–3 Sätze für die YouTube-Beschreibung
+Antworte nur mit JSON: {"behalten":[{"start":0,"end":0}],"kapitel":[{"start":0,"titel":""}],"titel_ideen":[],"beschreibung":""}` });
+      const ans = parseJSON(await gemini(parts, true, 16384));
+      keep = (ans.behalten || []).map(g => [clamp(+g.start, 0, dur), clamp(+g.end, 0, dur)]).filter(g => isFinite(g[0]) && isFinite(g[1]) && g[1] - g[0] >= 0.4).sort((a, b) => a[0] - b[0]);
+      if (keep.reduce((a, g) => a + g[1] - g[0], 0) < dur * 0.15) keep = null;
+      chapters = Array.isArray(ans.kapitel) ? ans.kapitel : []; titles = Array.isArray(ans.titel_ideen) ? ans.titel_ideen : []; desc = ans.beschreibung || '';
+      if (keep) log(`Gemini behält ${keep.length} Abschnitte`, 'denkt', 82);
+    } catch (e) { log('Gemini: ' + e.message + ' – schneide lokal nach Stille', 'fehler', 80); }
+  }
+  if (!keep) {
+    if (!loud || !loud.buf) throw new Error('Für den Auto-Schnitt ohne KI braucht das Video eine Tonspur');
+    log('Stille und Pausen werden erkannt …', 'arbeitet', 80);
+    keep = silenceKeep(loud.buf, 0, dur, 0.7, 0.15);
+  }
+  const p = S.newProject(s.w >= s.h ? '16:9' : '9:16'); p.name = (titles[0] || s.name.replace(/\.\w+$/, '') + ' – Auto-Schnitt').slice(0, 80);
+  p.clips = keep.map((g, i) => { const c = S.newClip(s); c.in = +g[0].toFixed(3); c.out = +g[1].toFixed(3); if (CFG.jump && i % 2 === 1 && keep.length > 2) c.z = 1.08; return c; });
+  if (CFG.look !== 'none') p.clips.forEach(c => c.fx.p = CFG.look);
+  p.dur = keep.reduce((a, g) => a + g[1] - g[0], 0);
+  const mapT = srcT => { let acc = 0; for (const [a, b] of keep) { if (srcT < a) return acc; if (srcT <= b) return acc + srcT - a; acc += b - a; } return acc; };
+  const chap = chapters.map(c => ({ t: mapT(+c.start || 0), title: String(c.titel || '') })).filter(c => c.title).sort((a, b) => a.t - b.t);
+  if (chap.length) chap[0].t = 0;
+  const chapTxt = chap.map(c => `${fmtShort(c.t)} ${c.title}`).join('\n');
+  p.social = { from: s.name, start: 0, len: p.dur, ai: useG && chapters.length ? 'Gemini' : '', caption: [desc, chapTxt].filter(Boolean).join('\n\n'), hashtags: [], why: `${fmtShort(dur)} → ${fmtShort(p.dur)} (${Math.round((1 - p.dur / dur) * 100)} % rausgeschnitten)${titles.length ? ' · Titel-Ideen: ' + titles.join(' | ') : ''}`, score: null, kind: 'auto' };
+  const th = await grabFrames(s, [keep[0][0] + 1], 480);
+  p.thumb = th[0] || '';
+  await S.dbPut('projects', p); results = [p.id];
+  localStorage.setItem('sogcut.lastRun', JSON.stringify(results));
+  log(`Fertig: ${fmtShort(dur)} → ${fmtShort(p.dur)}, ${keep.length} Schnitte${chap.length ? ', ' + chap.length + ' Kapitel' : ''}`, 'fertig', 100);
+  toast('YouTube-Video geschnitten');
+}
 /* ================= AGENT ================= */
 async function runAgent(file, existingId) {
   if (running) return;
@@ -244,7 +347,9 @@ async function runAgent(file, existingId) {
     if (!local.length && !useG) throw new Error('Keine passenden Stellen gefunden');
     log(`Analyse: ${local.length} starke Momente gefunden`, 'arbeitet', 62);
     let picks = local.slice().sort((x, y) => y.score - x.score).slice(0, CFG.count).map(c => ({ ...c }));
-    const ctxt = [CFG.about ? 'Über den Creator: ' + CFG.about : '', CFG.insights && CFG.insights.summary ? 'Was auf seinem Kanal funktioniert:\n' + CFG.insights.summary : ''].filter(Boolean).join('\n\n');
+    const stat = window.SOGStats ? window.SOGStats.summary() : '';
+    const ctxt = [CFG.about ? 'Über den Creator: ' + CFG.about : '', stat ? 'Seine YouTube-Statistik:\n' + stat : ''].filter(Boolean).join('\n\n');
+    if (CFG.mode === 'autocut') { await autoCut(s, dur, loud, vis, ctxt, useG); return; }
     if (useG) {
       log(`Gemini (${CFG.gModel}) schaut und hört sich das ganze Video an …`, 'denkt', 64);
       try {
@@ -252,6 +357,8 @@ async function runAgent(file, existingId) {
         for (const f of vis.frames) { parts.push({ text: `[${f.t.toFixed(1)} s]` }); parts.push({ inlineData: { mimeType: 'image/jpeg', data: f.data } }); }
         if (loud && loud.buf) { parts.push({ text: 'Tonspur, beginnt bei 0 s:' }); parts.push({ inlineData: { mimeType: 'audio/wav', data: b64(wavFromBuffer(loud.buf, dur)) } }); }
         parts.push({ text: `${ctxt}
+
+${RULES_SHORT}
 
 Du bist ein Top-Editor für TikTok und Instagram Reels (Hochformat 9:16). Finde die ${CFG.count} besten Momente für eigenständige Clips von etwa ${L} Sekunden (erlaubt ${Math.max(5, L - 8)} bis ${L + 10} Sekunden). Nutze Bild UND Ton: starke Aussagen, Reaktionen, Lacher, Höhepunkte, schwere Sätze, schnelle Action. Jeder Clip muss für sich funktionieren: starker Einstieg in den ersten 2 Sekunden, nicht mitten im Satz anfangen oder aufhören. Keine Überschneidungen.
 Für jeden Clip:
@@ -261,7 +368,9 @@ Für jeden Clip:
 - caption: 1–2 Sätze auf Deutsch, hashtags: 4–6 passende
 - score: 1–10, warum: ein kurzer Satz
 - untertitel: wenn gesprochen wird, die gesprochenen Worte im Clip als Liste {start, end, text} (Sekunden im Video, kurze Zeilen mit höchstens 6 Wörtern, Originalsprache, wortgetreu); sonst leere Liste
-Antworte nur mit JSON: {"clips":[{"start":0,"end":0,"focus_x":0.5,"hook":"","caption":"","hashtags":[],"score":0,"warum":"","untertitel":[]}]}, beste zuerst.` });
+- segmente: die Teile zwischen start und end, die drinbleiben (chronologisch, Sekunden im Video). Pausen, Ähs und Leerlauf weglassen (Jump-Cuts nach den Regeln). Wenn alles gut ist: ein Segment von start bis end.
+- zooms: Liste von Zeitpunkten (Sekunden im Video) für Zoom-Punches auf Betonungen und Höhepunkte
+Antworte nur mit JSON: {"clips":[{"start":0,"end":0,"focus_x":0.5,"hook":"","caption":"","hashtags":[],"score":0,"warum":"","untertitel":[],"segmente":[{"start":0,"end":0}],"zooms":[]}]}, beste zuerst.` });
         const ans = parseJSON(await gemini(parts, true, 8192));
         const ok = [];
         for (const x of (ans.clips || [])) {
@@ -295,15 +404,15 @@ Antworte nur mit JSON: {"clips":[{"start":0,"end":0,"focus_x":0.5,"hook":"","cap
     const base = s.name.replace(/\.\w+$/, '');
     for (let i = 0; i < picks.length; i++) {
       const c = picks[i], px = clamp(-(c.cx - 0.5) * 2.2, -1, 1);
-      const p = S.newProject('9:16'); const clip = S.newClip(s);
-      clip.in = c.start; clip.out = Math.min(dur, c.start + c.len); clip.fit = 'cover'; clip.px = +px.toFixed(2); clip.fo = 0.25; clip.fi = 0;
-      if (CFG.look !== 'none') clip.fx.p = CFG.look;
-      p.clips = [clip]; p.dur = clip.out - clip.in; p.texts = [];
+      const p = S.newProject('9:16');
+      const segs = segmentsFor(c, loud, dur);
+      p.clips = buildClips(s, segs, c, px); p.dur = p.clips.reduce((a, k) => a + (k.out - k.in), 0); p.texts = [];
+      const mapT = srcT => { let acc = 0; for (const [a, b] of segs) { if (srcT >= a && srcT <= b) return acc + (srcT - a); acc += b - a; } return null; };
       const hook = c.ai && c.ai.hook ? String(c.ai.hook).slice(0, 60) : '';
       if (CFG.hook && hook) p.texts.push({ id: uid(), start: 0, dur: Math.min(3.2, p.dur), text: hook.toUpperCase(), size: 7, color: '#ffffff', x: 50, y: 22, bold: true, bg: false, st: true, font: 'anton', anim: 'pop' });
       if (CFG.subs && c.ai && Array.isArray(c.ai.untertitel)) {
         for (const u of c.ai.untertitel.slice(0, 120)) {
-          const us = Math.max(0, +u.start - c.start), ue = Math.min(p.dur, +u.end - c.start); if (!isFinite(us) || !isFinite(ue) || ue - us < 0.2 || !u.text) continue;
+          let us = mapT(+u.start), ue = mapT(+u.end); if (us == null && ue != null) us = Math.max(0, ue - 1.2); if (ue == null && us != null) ue = Math.min(p.dur, us + 1.5); if (us == null || !isFinite(us) || !isFinite(ue) || ue - us < 0.2 || !u.text) continue;
           p.texts.push({ id: uid(), start: +us.toFixed(2), dur: +(ue - us).toFixed(2), text: String(u.text).slice(0, 80), size: 5.2, color: '#ffffff', x: 50, y: 70, bold: true, bg: false, st: true, font: 'inter', anim: 'none', sub: true });
         }
       }
@@ -329,16 +438,19 @@ function render() {
   <div class="ph"><div><h1>Social &amp; KI</h1><p>Der SOG Agent macht aus deinen langen Videos fertige Clips für TikTok und Reels: beste Momente finden, auf 9:16 zuschneiden, Hook drauf.</p></div></div>
   <div class="ag-grid">
     <div>
-      <div class="panel"><h3>${svg('spark')} Clips aus langem Video</h3>
-        <div class="lab">Wie viele Clips</div>${chips('ac', [[3, '3'], [5, '5'], [8, '8']], CFG.count)}
-        <div class="lab">Länge pro Clip</div>${chips('al', [[15, '15 s'], [30, '30 s'], [45, '45 s'], [60, '60 s']], CFG.len)}
+      <div class="panel"><h3>${svg('spark')} Was soll der Agent machen?</h3>
+        <div class="modes">${[['shorts', 'Shorts & Reels', 'Die besten Momente → fertige 9:16-Clips mit Hook, Jump-Cuts, Zooms und Untertiteln'], ['autocut', 'YouTube-Video schneiden', 'Rohaufnahme → fertiges Video: Pausen und Versprecher raus, Kapitel und Titel-Ideen']].map(([k, t, d]) => `<button class="mode${CFG.mode === k ? ' on' : ''}" data-md="${k}"><b>${t}</b><small>${d}</small></button>`).join('')}</div>
+        ${CFG.mode === 'shorts' ? `<div class="lab">Wie viele Clips</div>${chips('ac', [[3, '3'], [5, '5'], [8, '8']], CFG.count)}
+        <div class="lab">Länge pro Clip</div>${chips('al', [[15, '15 s'], [30, '30 s'], [45, '45 s'], [60, '60 s']], CFG.len)}` : ''}
+        <div class="lab">Jump-Cuts (Pausen raus, abwechselnd Zoom)</div>${chips('aj', [['1', 'An'], ['0', 'Aus']], CFG.jump ? '1' : '0')}
         <div class="lab">Look</div>${chips('ak', [['gym', 'Gym Dark'], ['cine', 'Cinematic'], ['punch', 'Punch'], ['none', 'Original']], CFG.look)}
-        <div class="lab">Hook-Text oben</div>${chips('ah', [['1', 'An'], ['0', 'Aus']], CFG.hook ? '1' : '0')}
-        <div class="lab">Untertitel (nur mit Gemini)</div>${chips('as', [['1', 'An'], ['0', 'Aus']], CFG.subs ? '1' : '0')}
+        ${CFG.mode === 'shorts' ? `<div class="lab">Hook-Text oben</div>${chips('ah', [['1', 'An'], ['0', 'Aus']], CFG.hook ? '1' : '0')}
+        <div class="lab">Untertitel (mit Gemini)</div>${chips('as', [['1', 'An'], ['0', 'Aus']], CFG.subs ? '1' : '0')}` : ''}
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
-          <button class="btn red" id="agFile" style="min-height:52px;font-size:16px">${svg('play')} Video wählen &amp; Agent starten</button>
+          <button class="btn red" id="agFile" style="min-height:52px;font-size:16px">${svg('play')} Video wählen &amp; ${CFG.mode === 'shorts' ? 'Shorts bauen' : 'schneiden lassen'}</button>
           <button class="btn ghost" id="agPick">Aus meinen Clips</button>
           <button class="btn ghost" id="agStop" hidden>Stopp</button></div>
+        <details class="note rules"><summary>So schneidet der Agent</summary><pre>${esc(CFG.mode === 'shorts' ? RULES_SHORT : RULES_LONG)}</pre></details>
         <p class="note">${CFG.provider === 'gemini' && CFG.gKey ? 'Gemini ist aktiv: sieht und hört das ganze Video, wählt die besten Momente, schreibt Hook, Caption, Hashtags und Untertitel.' : CFG.provider === 'claude' && CFG.key ? 'Claude ist aktiv: wählt aus den stärksten Momenten die besten und schreibt Hook, Caption und Hashtags.' : 'Ohne KI wählt die Analyse nach Lautstärke und Bewegung aus, aber ohne Hook-Texte. Verbinde rechts Gemini (kostenloses Kontingent) für die volle KI.'} Vorschaubilder${CFG.provider === 'gemini' ? ' und die Tonspur' : ''} gehen an den gewählten KI-Dienst, das Video selbst bleibt auf deinem Gerät.</p>
       </div>
       <div class="term"><div class="term-h"><i></i><i></i><i></i><span>sog-agent</span><span id="agState">${running ? 'läuft' : 'bereit'}</span></div>
@@ -359,14 +471,10 @@ function render() {
         <details class="note"><summary>So bekommst du den Claude-Schlüssel</summary>1. <a href="https://console.anthropic.com" target="_blank" rel="noopener">console.anthropic.com</a> öffnen und anmelden<br>2. Unter Billing Guthaben aufladen (Abrechnung nach Verbrauch, getrennt von deinem Claude-Abo)<br>3. API Keys → Create Key → hier einfügen</details>` : ''}
         ${CFG.provider === 'local' ? '<p class="note">Ohne KI: Clips werden nur nach Lautstärke, Bewegung und Szenenwechseln gewählt. Kein Schlüssel nötig, aber keine Hooks, Captions und Untertitel.</p>' : ''}
       </div>
-      <div class="panel"><h3>${svg('play')} Dein Kanal</h3>
-        <input type="text" id="ytH" placeholder="@deinkanal" value="${esc(CFG.handle)}">
-        <input type="password" id="ytK" placeholder="Eigener YouTube-Schlüssel (optional, sonst der Google-Schlüssel)" value="${esc(CFG.ytKey)}" style="margin-top:8px" autocomplete="off">
-        <textarea id="aiAbout" placeholder="Über deinen Content (optional), z. B. Gym-Vlogs, Push/Pull/Legs, Motivation" style="margin-top:8px;min-height:60px">${esc(CFG.about)}</textarea>
-        <button class="btn sm red" id="ytGo" style="margin-top:8px">Kanal analysieren</button>
-        ${ins ? `<p class="note">${esc(ins.channel)} · ${ins.subs.toLocaleString('de-DE')} Abos · ${ins.count} Videos geprüft</p><div class="ytl">${ins.top.slice(0, 6).map(v => `<a href="https://youtu.be/${esc(v.id)}" target="_blank" rel="noopener"><img src="https://i.ytimg.com/vi/${esc(v.id)}/mqdefault.jpg" alt=""><span><b>${esc(v.title)}</b><small class="mono">${v.views.toLocaleString('de-DE')} Aufrufe · ${v.short ? 'Short' : fmtShort(v.dur)}</small></span></a>`).join('')}</div>` : ''}
-        <p class="note" id="ytSum" style="white-space:pre-line">${ins && ins.summary ? esc(ins.summary) : ''}</p>
-        <details class="note"><summary>YouTube-Schlüssel (kostenlos)</summary>1. <a href="https://console.cloud.google.com" target="_blank" rel="noopener">console.cloud.google.com</a> → neues Projekt<br>2. APIs &amp; Dienste → Bibliothek → „YouTube Data API v3“ aktivieren<br>3. Anmeldedaten → API-Schlüssel erstellen → hier einfügen</details>
+      <div class="panel"><h3><span class="dot ${window.SOGStats && window.SOGStats.summary() ? 'on' : ''}"></span>Kanal-Wissen</h3>
+        <p>${window.SOGStats && window.SOGStats.summary() ? 'Aktiv: Der Agent kennt deine besten und schwächsten Videos und richtet die Auswahl danach aus.' : 'Verbinde unter „Kanal“ deine YouTube-Statistik. Dann weiß der Agent, was bei dir funktioniert.'}</p>
+        <textarea id="aiAbout" placeholder="Über deinen Content (optional), z. B. Gym-Vlogs, Push/Pull/Legs, Motivation" style="min-height:60px">${esc(CFG.about)}</textarea>
+        <button class="btn sm ghost" data-go="kanal" style="margin-top:8px">Zur Kanal-Statistik</button>
       </div>
       <div class="panel"><h3><span class="dot ${hudDir ? 'on' : ''}"></span>Jarvis-HUD</h3>
         <p>${hudDir ? 'Verbunden. Der Agent schreibt bei jedem Schritt einen Status in deinen HUD-Ordner.' : 'Am PC (Chrome oder Edge) einmal deinen Ordner <span class="mono">jarvis\\hud\\live-inbox</span> wählen. Dann siehst du den SOG Agent live in deinem HUD arbeiten.'}</p>
@@ -382,7 +490,8 @@ function bind(r) {
   r.querySelector('#agFile').onclick = () => { S.ensureAC(); if (hudDir) hudPerm(true); $('#fAgent').click(); };
   r.querySelector('#agPick').onclick = pickExisting;
   r.querySelector('#agStop').onclick = () => { if (running) { running.cancel = true; log('Stopp angefordert …'); } };
-  pick('as', v => CFG.subs = v === '1'); pick('pv', v => { CFG.provider = v; save(); render(); });
+  pick('as', v => CFG.subs = v === '1'); pick('aj', v => CFG.jump = v === '1');
+  r.querySelectorAll('[data-md]').forEach(b => b.onclick = () => { CFG.mode = b.dataset.md; save(); render(); }); pick('pv', v => { CFG.provider = v; save(); render(); });
   const gs = r.querySelector('#gSave'); if (gs) gs.onclick = async () => {
     CFG.gKey = r.querySelector('#gKey').value.trim(); save(); if (!CFG.gKey) return toast('Schlüssel eintragen');
     toast('Teste Gemini …');
@@ -399,10 +508,10 @@ function bind(r) {
     render();
   };
   const del = r.querySelector('#aiDel'); if (del) del.onclick = () => { CFG.key = ''; save(); render(); };
-  r.querySelector('#ytH').onchange = e => { CFG.handle = e.target.value.trim(); save(); };
-  const ytk = r.querySelector('#ytK'); if (ytk) ytk.onchange = e => { CFG.ytKey = e.target.value.trim(); save(); };
+
+
   r.querySelector('#aiAbout').onchange = e => { CFG.about = e.target.value.trim().slice(0, 600); save(); };
-  r.querySelector('#ytGo').onclick = () => { CFG.handle = r.querySelector('#ytH').value.trim(); CFG.ytKey = r.querySelector('#ytK').value.trim(); CFG.about = r.querySelector('#aiAbout').value.trim(); save(); analyzeChannel(); };
+
   r.querySelector('#hudC').onclick = hudConnect;
   const ht = r.querySelector('#hudT'); if (ht) ht.onclick = async () => { await hudPerm(true); await hud('fertig', 'Test vom SOG Agent', 100, true); toast('Test-Status ans HUD gesendet'); };
 }
@@ -418,7 +527,7 @@ async function renderResults() {
     const so = p.social || {}; const cap = [so.caption, (so.hashtags || []).join(' ')].filter(Boolean).join('\n\n');
     return `<div class="scard"><button class="sth" data-open="${esc(p.id)}" style="${p.thumb ? `background-image:url(${p.thumb})` : ''}" aria-label="Öffnen">${so.score ? `<span class="sc">${esc(so.score)}/10</span>` : ''}</button>
       <div class="sm"><b>${esc(p.name)}</b><small class="mono">ab ${fmtShort(so.start)} · ${Math.round(p.dur)} s</small>${so.why ? `<small>${esc(so.why)}</small>` : ''}
-      <div class="sa"><button class="btn sm red" data-open="${esc(p.id)}">Öffnen</button>${cap ? `<button class="btn sm ghost" data-cap="${esc(cap)}">Caption kopieren</button>` : ''}</div></div></div>`;
+      <div class="sa"><button class="btn sm red" data-open="${esc(p.id)}">Öffnen</button>${cap ? `<button class="btn sm ghost" data-cap="${esc(cap)}">${so.kind === 'auto' ? 'Beschreibung + Kapitel kopieren' : 'Caption kopieren'}</button>` : ''}</div></div></div>`;
   }).join('')}</div>`;
   box.onclick = e => { const c = e.target.closest('[data-cap]'); if (c) navigator.clipboard.writeText(c.dataset.cap).then(() => toast('Caption kopiert'), () => toast('Kopieren nicht möglich')); };
 }
@@ -430,5 +539,5 @@ async function pickExisting() {
   });
 }
 $('#fAgent').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) runAgent(f); };
-window.SOGAgent = { render };
+window.SOGAgent = { render, setMode(m) { CFG.mode = m; save(); }, ai: { CFG, aiOn, aiName, askText, gemini, wavFromBuffer, b64, silenceKeep, parseJSON } };
 })();
