@@ -1,0 +1,24 @@
+# SOG Cut
+
+Video-Editor im Browser – für YouTube, Shorts und Reels. Läuft auf iPad, iPhone und PC, ohne Installation und ohne Upload: alle Clips bleiben auf deinem Gerät.
+
+**Öffnen:** https://qvw8mrjzby-arch.github.io/YouTube-vid-App-/
+
+## Was es kann
+
+- Clips und Fotos importieren, teilen, trimmen, umsortieren, Tempo, Lautstärke
+- Looks (Gym Dark, Cinematic, S/W …) und Anpassen: Helligkeit, Kontrast, Sättigung, Temperatur, Vignette
+- Zuschnitt, Zoom und Position (z. B. Querformat → Shorts), Ein-/Ausblenden
+- Texte mit Schriften und Animationen, Musikspur mit Blenden, Musik-Bibliothek
+- Formate 16:9, 9:16, 4:5, 1:1
+- Export als MP4 in 1080p, 2K und 4K, 30 oder 60 fps
+- Projekte als Paket (.sogcut) zwischen iPad und PC mitnehmen
+
+## Als App installieren
+
+- **iPad/iPhone:** in Safari öffnen → Teilen → „Zum Home-Bildschirm“
+- **PC:** in Chrome oder Edge öffnen → in der Adressleiste „App installieren“
+
+## Technik
+
+Reines HTML/JS ohne Server. Vorschau mit WebGL, Export über WebCodecs (H.264 + AAC) mit eigenem MP4-Muxer (`mux.js`), Fallback über MediaRecorder. Daten in IndexedDB, offline über Service Worker.
