@@ -192,6 +192,32 @@ async function seekTo(v, tt) {
   return new Promise(r => { const to = setTimeout(r, 2500); v.addEventListener('seeked', () => { clearTimeout(to); r(); }, { once: true }); if (v.fastSeek) v.fastSeek(tt); else v.currentTime = tt; });
 }
 async function visualScan(s, dur, p0, p1, fstep) {
+  if (window.SOGDemux && window.VideoDecoder) { try { const inf = await SOGDemux.info(s.file, s.id); if (await SOGDemux.supported(inf)) return await visualScanFast(s, dur, p0, p1, fstep, inf); } catch (e) { log('Schneller Scan nicht möglich – nutze Standard-Scan'); } }
+  return visualScanSeek(s, dur, p0, p1, fstep);
+}
+async function visualScanFast(s, dur, p0, p1, fstep, inf) {
+  const R = new SOGDemux.FrameReader(s.file, inf), step = clamp(dur / 600, 0.25, 3), n = Math.max(2, Math.floor(dur / step)), w = 64, h = Math.max(16, Math.round(64 * s.h / s.w));
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true });
+  const motion = new Float32Array(n), cx = new Float32Array(n), luma = new Float32Array(n); let prev = null;
+  const frames = [], fc = document.createElement('canvas'); fc.width = 448; fc.height = Math.round(448 * s.h / s.w); const fg = fc.getContext('2d'); let nextF = 0;
+  const put = (ctx2, f, W2, H2) => { const sw = inf.rot % 180 !== 0, k = Math.max(W2 / (sw ? f.displayHeight : f.displayWidth), H2 / (sw ? f.displayWidth : f.displayHeight)); ctx2.save(); ctx2.translate(W2 / 2, H2 / 2); ctx2.rotate(inf.rot * Math.PI / 180); ctx2.drawImage(f, -f.displayWidth * k / 2, -f.displayHeight * k / 2, f.displayWidth * k, f.displayHeight * k); ctx2.restore(); };
+  try {
+    for (let i = 0; i < n; i++) {
+      if (running && running.cancel) break;
+      const tt = Math.min(dur - 0.05, i * step + step / 2), f = await R.frameAt(tt); if (!f) continue;
+      put(g, f, w, h);
+      const d = g.getImageData(0, 0, w, h).data, cur = new Float32Array(w * h); let lsum = 0;
+      for (let k = 0, q = 0; k < d.length; k += 4, q++) { cur[q] = (d[k] * .299 + d[k + 1] * .587 + d[k + 2] * .114) / 255; lsum += cur[q]; }
+      luma[i] = lsum / (w * h);
+      if (prev) { let tot = 0, wx = 0; for (let x = 0; x < w; x++) { let col = 0; for (let y = 0; y < h; y++) { const q = y * w + x; col += Math.abs(cur[q] - prev[q]); } tot += col; wx += col * (x + .5) / w; } motion[i] = tot / (w * h); cx[i] = tot > 0 ? wx / tot : .5; } else cx[i] = .5;
+      prev = cur;
+      if (fstep && tt >= nextF) { put(fg, f, fc.width, fc.height); frames.push({ t: tt, data: fc.toDataURL('image/jpeg', 0.6).split(',')[1] }); nextF = tt + fstep; }
+      if (i % Math.max(1, Math.floor(n / 20)) === 0) log(`⚡ Bild-Analyse ${Math.round(i / n * 100)} % (${fmtShort(tt)} von ${fmtShort(dur)})`, 'arbeitet', p0 + (p1 - p0) * i / n);
+    }
+  } finally { R.close(); }
+  return { step, motion, cx, luma, frames };
+}
+async function visualScanSeek(s, dur, p0, p1, fstep) {
   const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = s.url;
   await new Promise(r => { v.onloadeddata = r; v.onerror = r; setTimeout(r, 6000); v.load(); });
   const step = clamp(dur / 420, 0.5, 4), n = Math.max(2, Math.floor(dur / step)), w = 64, h = Math.max(16, Math.round(64 * s.h / s.w));

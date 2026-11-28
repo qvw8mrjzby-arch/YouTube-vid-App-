@@ -15,7 +15,7 @@ Video-Editor im Browser – für YouTube, Shorts und Reels. Läuft auf iPad, iPh
 - **Überlagern:** zweite Bildebene für Bild-in-Bild, B-Roll, Logos und Sticker (auch transparente PNGs)
 - Unscharfer Hintergrund bei Balken, Standbild, Ersetzen, Look kopieren/einfügen, Text-Animationen Bounce und Schreibmaschine
 - Formate 16:9, 9:16, 4:5, 1:1
-- Export als MP4 in 1080p, 2K und 4K, 30 oder 60 fps
+- Export als MP4 in 1080p, 2K und 4K, 30 oder 60 fps – mit **Turbo-Export**: Bilder werden direkt aus den Dateien hardware-dekodiert (H.264/HEVC), bildgenau und unabhängig von Echtzeit
 - **Social & KI:** SOG Agent macht aus langen Videos fertige 9:16-Shorts (Gemini sieht und hört das Video, schreibt Hooks, Captions, Hashtags und Untertitel; alternativ Claude oder ohne KI)
 - **YouTube-Video automatisch schneiden:** Pausen und Versprecher raus, Kapitel, Titel-Ideen (Gemini oder lokal per Stille-Erkennung)
 - **Kanal-Statistik:** beste und schwächste Uploads, Zuschauerbindung, Abos pro Video, 28-Tage-Zahlen, KI-Coach (YouTube Analytics API)
@@ -30,4 +30,4 @@ Video-Editor im Browser – für YouTube, Shorts und Reels. Läuft auf iPad, iPh
 
 ## Technik
 
-Reines HTML/JS ohne Server. Vorschau mit WebGL, Export über WebCodecs (H.264 + AAC) mit eigenem MP4-Muxer (`mux.js`), Fallback über MediaRecorder. Daten in IndexedDB, offline über Service Worker.
+Reines HTML/JS ohne Server. Vorschau mit WebGL, Export über WebCodecs (H.264 + AAC) mit eigenem MP4-Muxer (`mux.js`) und eigenem MP4/MOV-Leser (`demux.js`) für den Turbo-Export, Fallback über MediaRecorder. Daten in IndexedDB, offline über Service Worker.

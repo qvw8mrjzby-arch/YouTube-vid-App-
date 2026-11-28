@@ -1,7 +1,7 @@
 /* SOG Cut – Video-Editor (läuft komplett im Browser) */
 (() => {
 'use strict';
-const VERSION = '3.1.0';
+const VERSION = '3.2.0';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -29,7 +29,7 @@ const I = {
 const svg = (k, cls = 'i') => `<svg class="${cls}" viewBox="0 0 24 24">${I[k]}</svg>`;
 
 /* ================= SETTINGS ================= */
-const SET = Object.assign({ res: '4K', fps: 30, engine: 'auto', prev: 'std' }, (() => { try { return JSON.parse(localStorage.getItem('sogcut.set')) || {}; } catch (e) { return {}; } })());
+const SET = Object.assign({ res: '4K', fps: 30, engine: 'auto', prev: 'std', q: 'high' }, (() => { try { return JSON.parse(localStorage.getItem('sogcut.set')) || {}; } catch (e) { return {}; } })());
 const saveSet = () => { try { localStorage.setItem('sogcut.set', JSON.stringify(SET)); } catch (e) {} };
 const RES = { '1080': 1080, '2K': 1440, '4K': 2160 };
 const RESNAME = { '1080': '1080p', '2K': '2K · 1440p', '4K': '4K · 2160p' };
@@ -139,6 +139,21 @@ async function queueThumbs(s) {
   thumbBusy = false;
 }
 async function makeThumbs(s) {
+  if (window.SOGDemux && window.VideoDecoder) {
+    try {
+      const inf = await SOGDemux.info(s.file, s.id);
+      if (await SOGDemux.supported(inf)) {
+        const n = clamp(Math.ceil(s.dur / 2), 6, 48), times = Array.from({ length: n }, (_, i) => (i + .5) * s.dur / n), out = [];
+        const c = document.createElement('canvas'); c.width = 112; c.height = 64; const x = c.getContext('2d');
+        await SOGDemux.keyframes(s.file, inf, times, f => {
+          const sw = inf.rot % 180 !== 0, fw = sw ? f.displayHeight : f.displayWidth, fh = sw ? f.displayWidth : f.displayHeight, k = Math.max(112 / fw, 64 / fh);
+          x.save(); x.fillStyle = '#000'; x.fillRect(0, 0, 112, 64); x.translate(56, 32); x.rotate(inf.rot * Math.PI / 180); x.drawImage(f, -f.displayWidth * k / 2, -f.displayHeight * k / 2, f.displayWidth * k, f.displayHeight * k); x.restore();
+          out.push(c.toDataURL('image/jpeg', 0.6));
+        });
+        if (out.length) { s.thumbs = out; renderTL(); dbPut('thumbs', { id: s.id, list: out }); return; }
+      }
+    } catch (e) { /* zurück zur Seek-Methode */ }
+  }
   const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = s.url;
   try { await new Promise((r, j) => { v.onloadeddata = r; v.onerror = j; setTimeout(r, 5000); v.load(); }); } catch (e) { return; }
   const n = clamp(Math.ceil(s.dur / 2), 6, 48), out = [];
@@ -251,18 +266,18 @@ const gc = document.createElement('canvas'); let gl = null, prog, U = {}, tex = 
 function initGL() {
   try { gl = gc.getContext('webgl', { preserveDrawingBuffer: true, premultipliedAlpha: true, antialias: true, alpha: true }); } catch (e) { gl = null; }
   if (!gl) return;
-  const vs = 'attribute vec2 p;uniform vec2 PC,PS,Z,FL;uniform float PA;varying vec2 v;void main(){v=mix(p,1.-p,FL);vec2 d=(p*2.-1.)*PS;float c=cos(PA),s=sin(PA);vec2 r=vec2(d.x*c-d.y*s,d.x*s+d.y*c);gl_Position=vec4((PC+r)/(Z*.5),0.,1.);}';
+  const vs = 'attribute vec2 p;uniform vec2 PC,PS,VZ,FL;uniform float PA;varying vec2 v;void main(){v=mix(p,1.-p,FL);vec2 d=(p*2.-1.)*PS;float c=cos(PA),s=sin(PA);vec2 r=vec2(d.x*c-d.y*s,d.x*s+d.y*c);gl_Position=vec4((PC+r)/(VZ*.5),0.,1.);}';
   const fs = `precision mediump float;varying vec2 v;uniform sampler2D T;uniform vec2 Z;uniform float B,CT,S,K,V,G,F,O;
   void main(){vec4 tx=texture2D(T,v);vec3 c=tx.rgb;c+=B;c=(c-.5)*(1.+CT)+.5;float l=dot(c,vec3(.299,.587,.114));c=mix(vec3(l),c,1.+S);
   c.r+=K*.12;c.b-=K*.12;c=mix(c,vec3(dot(c,vec3(.299,.587,.114))),G);c=c*(1.-F)+F*.3;
   float d=distance(gl_FragCoord.xy/Z,vec2(.5));c*=1.-V*smoothstep(.3,.85,d);float a=tx.a*O;gl_FragColor=vec4(clamp(c,0.,1.)*a,a);}`;
   const sh = (ty, src) => { const s2 = gl.createShader(ty); gl.shaderSource(s2, src); gl.compileShader(s2); return s2; };
   prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(prog);
-  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { gl = null; return; }
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { console.error('WebGL', gl.getProgramInfoLog(prog)); gl = null; return; }
   gl.useProgram(prog);
   const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
   const pl = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(pl); gl.vertexAttribPointer(pl, 2, gl.FLOAT, false, 0, 0);
-  for (const k of ['PC', 'PS', 'PA', 'FL', 'T', 'Z', 'B', 'CT', 'S', 'K', 'V', 'G', 'F', 'O']) U[k] = gl.getUniformLocation(prog, k);
+  for (const k of ['PC', 'PS', 'PA', 'FL', 'VZ', 'T', 'Z', 'B', 'CT', 'S', 'K', 'V', 'G', 'F', 'O']) U[k] = gl.getUniformLocation(prog, k);
   tex = [0, 1].map(() => { const t2 = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t2); for (const [p2, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, p2, v); return t2; });
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -310,32 +325,41 @@ const bgc = document.createElement('canvas'), bgc2 = document.createElement('can
 function drawBg(L, W, H) {
   if (!P.bg || P.bg === 'black') return;
   if (P.bg !== 'blur') { ctx.fillStyle = P.bg; ctx.fillRect(0, 0, W, H); return; }
-  const { s, fr } = L; if (!(s.kind === 'image' ? fr.complete : fr.readyState >= 2)) return;
+  const ov = FOVR && FOVR.get(L.c.id), s = L.s, fr = ov ? ov.f : L.fr; if (!ov && !(s.kind === 'image' ? fr.complete : fr.readyState >= 2)) return;
   bgc.width = 32; bgc.height = Math.max(8, Math.round(32 * H / W)); const b = bgc.getContext('2d'); const k = Math.max(bgc.width / s.w, bgc.height / s.h);
-  try { b.drawImage(fr, (bgc.width - s.w * k) / 2, (bgc.height - s.h * k) / 2, s.w * k, s.h * k); } catch (e) { return; }
+  try { const xr = ov ? ov.rot : 0, sw = xr % 180 !== 0; b.save(); b.translate(bgc.width / 2, bgc.height / 2); b.rotate(xr * Math.PI / 180); b.drawImage(fr, -(sw ? s.h : s.w) * k / 2, -(sw ? s.w : s.h) * k / 2, (sw ? s.h : s.w) * k, (sw ? s.w : s.h) * k); b.restore(); } catch (e) { return; }
   bgc2.width = 128; bgc2.height = Math.round(128 * H / W); const b2 = bgc2.getContext('2d'); b2.imageSmoothingQuality = 'high'; b2.drawImage(bgc, 0, 0, bgc2.width, bgc2.height);
   ctx.imageSmoothingQuality = 'high'; ctx.drawImage(bgc2, 0, 0, W, H); ctx.fillStyle = 'rgba(0,0,0,.38)'; ctx.fillRect(0, 0, W, H);
 }
-function draw() {
+function needs2D(tt) { // braucht dieses Bild 2D-Ebenen (Text, Hintergrund, Blitz)? Sonst direkt vom GPU-Bild kodieren
+  if (!gl) return true; const ai = clipIdx(tt), c = P.clips[ai];
+  if (c && !SRC[c.src]) return true;
+  if (P.texts.some(x => tt >= x.start && tt < x.start + x.dur)) return true;
+  if (P.bg && P.bg !== 'black') return true;
+  return !!(c && c.tr === 'flash' && tt - c._s < 0.3);
+}
+function draw(glOnly) {
   const W = cv.width, H = cv.height, ai = clipIdx(t), c = P.clips[ai], s = c && SRC[c.src];
-  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  if (!glOnly) ctx.fillStyle = '#000', ctx.fillRect(0, 0, W, H);
   const layers = activeLayers();
-  if (layers.length && layers[0].kind === 'clips') drawBg(layers[0], W, H);
+  if (!glOnly && layers.length && layers[0].kind === 'clips') drawBg(layers[0], W, H);
+  if (glOnly && !layers.length) { if (gc.width !== W || gc.height !== H) { gc.width = W; gc.height = H; } gl.viewport(0, 0, W, H); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); return; }
   if (layers.length) {
     if (gl) {
       if (gc.width !== W || gc.height !== H) { gc.width = W; gc.height = H; }
-      gl.viewport(0, 0, W, H); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.viewport(0, 0, W, H); gl.clearColor(0, 0, 0, glOnly ? 1 : 0); gl.clear(gl.COLOR_BUFFER_BIT);
       layers.forEach((Lr, i) => {
-        const unit = i ? 1 : 0, g = layerGeom(Lr.c, Lr.s, Lr.kind), fr = Lr.fr, ready = Lr.s.kind === 'image' ? fr.complete : fr.readyState >= 2;
+        const ov = FOVR && FOVR.get(Lr.c.id), unit = i ? 1 : 0, g = layerGeom(Lr.c, Lr.s, Lr.kind), fr = ov ? ov.f : Lr.fr, ready = ov ? true : Lr.s.kind === 'image' ? fr.complete : fr.readyState >= 2, xr = ov ? ov.rot : 0;
         gl.bindTexture(gl.TEXTURE_2D, tex[unit]);
-        const key = Lr.s.id + (Lr.s.kind === 'image' ? '' : ':' + fr.currentTime.toFixed(4) + ':' + (fr._kid || (fr._kid = uid())));
-        if (ready && texKey[unit] !== key) { try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, fr); texKey[unit] = key; } catch (e) {} }
+        const key = Lr.s.id + (ov ? ':vf' + fr.timestamp + ':' + Lr.c.id : Lr.s.kind === 'image' ? '' : ':' + fr.currentTime.toFixed(4) + ':' + (fr._kid || (fr._kid = uid())));
+        if (ready && texKey[unit] !== key) { try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, fr); texKey[unit] = key; } catch (e) { if (ov) throw new Error('VideoFrame-Upload nicht unterstützt'); } }
         if (!texKey[unit] || texKey[unit].split(':')[0] !== Lr.s.id) return;
         const f = fxOf(Lr.c), O = envAt(g.st, g.len, Lr.c.fi, Lr.c.fo, t) * clamp(g.op, 0, 1);
-        gl.uniform2f(U.PC, g.cx, -g.cy); gl.uniform2f(U.PS, g.w / 2, g.h / 2); gl.uniform1f(U.PA, -g.rot * Math.PI / 180); gl.uniform2f(U.FL, g.fh ? 1 : 0, g.fv ? 1 : 0); gl.uniform2f(U.Z, W, H);
+        const sw = xr % 180 !== 0; gl.uniform2f(U.PC, g.cx, -g.cy); gl.uniform2f(U.PS, (sw ? g.h : g.w) / 2, (sw ? g.w : g.h) / 2); gl.uniform1f(U.PA, -(g.rot + xr) * Math.PI / 180); gl.uniform2f(U.FL, g.fh ? 1 : 0, g.fv ? 1 : 0); gl.uniform2f(U.Z, W, H); gl.uniform2f(U.VZ, W, H);
         for (const q of ['B', 'CT', 'S', 'K', 'V', 'G', 'F']) gl.uniform1f(U[q], f[q]); gl.uniform1f(U.O, O);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       });
+      if (glOnly) return;
       ctx.drawImage(gc, 0, 0);
     } else {
       for (const Lr of layers) {
@@ -468,6 +492,7 @@ function updateTC() { $('#tc').innerHTML = '<b>' + fmt(t) + '</b> / ' + fmt(D); 
 function tick(now) {
   requestAnimationFrame(tick);
   if (!P || $('#editor').hidden) return;
+  if (EX && EX.turbo) return;
   if (EX && EX.hold) { exHoldCheck(now); return; }
   if (playing) {
     const tWall = t + (now - last) / 1000 * EXR;
@@ -973,7 +998,7 @@ function avcLevel(W, H, fps) {
 function hasAudio() { return P.music.some(m => SRC[m.src]) || (P.overlays || []).some(o => o.vol > 0 && SRC[o.src] && SRC[o.src].kind === 'video') || P.clips.some(c => c.vol > 0 && SRC[c.src] && SRC[c.src].kind === 'video'); }
 async function planPrecise(W, H, fps) {
   if (!window.VideoEncoder || !window.VideoFrame || !window.MP4Mux) return null;
-  const lv = avcLevel(W, H, fps), bitrate = MBPS[EXo.res] * 1e6 * (fps > 30 ? 1.5 : 1);
+  const lv = avcLevel(W, H, fps), bitrate = MBPS[EXo.res] * 1e6 * (fps > 30 ? 1.5 : 1) * ({ std: 0.7, high: 1, max: 1.6 }[SET.q] || 1);
   let vcfg = null;
   for (const prof of ['64', '4d', '42']) {
     for (const hw of ['prefer-hardware', 'no-preference']) {
@@ -999,28 +1024,37 @@ async function planPrecise(W, H, fps) {
   return null;
 }
 const EXo = { res: SET.res, fps: SET.fps, rate: 1 };
+async function turboOK(plan) { // Turbo = Bilder direkt aus der Datei dekodieren statt abspielen
+  if (!plan || plan.amode === 'live' || !gl || !window.SOGDemux || !window.VideoDecoder || SET.engine === 'realtime') return false;
+  const srcs = new Set(); for (const c of P.clips) srcs.add(c.src); for (const o of P.overlays || []) srcs.add(o.src);
+  for (const id of srcs) { const s = SRC[id]; if (!s || s.kind !== 'video') continue; try { const inf = await SOGDemux.info(s.file, s.id); if (!(await SOGDemux.supported(inf))) return false; } catch (e) { return false; } }
+  return true;
+}
 async function openExport() {
   if (!P.clips.length) return toast('Füg zuerst Clips hinzu');
   setPlay(false); sel = null; renderTL(); renderTools();
   EXo.res = SET.res; EXo.fps = SET.fps;
   const { W, H } = dims(RES[EXo.res]);
   const plan = SET.engine === 'realtime' ? null : await planPrecise(W, H, EXo.fps);
+  if (plan) plan.turbo = await turboOK(plan);
   const engine = plan ? 'precise' : (rtMime() ? 'rt' : null);
   const maxRate = plan && plan.amode !== 'live' ? Math.max(1, Math.floor(60 / EXo.fps)) : 1;
   if (EXo.rate > maxRate) EXo.rate = maxRate;
-  const rates = plan && plan.amode !== 'live' && maxRate >= 2 ? [[1, 'Normal'], [2, 'Turbo (starker PC)']] : [];
+  const rates = plan && !plan.turbo && plan.amode !== 'live' && maxRate >= 2 ? [[1, 'Normal'], [2, 'Schneller (starker PC)']] : [];
   openSheet('Exportieren', `<div class="lab">Auflösung</div>${chips('xr', Object.keys(RES).map(k => { const d = dims(RES[k]); return [k, `${RESNAME[k]} <span class="mono" style="opacity:.7;font-size:12px">${d.W}×${d.H}</span>`]; }), EXo.res)}
     <div class="lab">Bildrate</div>${chips('xf', [[30, '30 fps'], [60, '60 fps']], EXo.fps)}
+    <div class="lab">Qualität</div>${chips('xq', [['std', 'Kleinere Datei'], ['high', 'Hoch'], ['max', 'Maximal']], SET.q)}
     ${rates.length ? '<div class="lab">Export-Tempo</div>' + chips('xt', rates, EXo.rate) : ''}
-    <p class="note">${engine === 'precise' ? `<b style="color:var(--ok)">Beste Qualität</b> · MP4 · gleichmäßige ${EXo.fps} fps · Ton exakt synchron.` : engine === 'rt' ? '<b>Standard-Qualität</b> · ' + (rtMime().includes('mp4') ? 'MP4' : 'WebM') + '. Für beste Qualität Chrome/Edge am PC oder Safari ab iPadOS 26.' : 'Dieser Browser kann nicht exportieren – nimm Safari, Chrome oder Edge.'}
-    Video ${fmtShort(D)} lang, Export dauert etwa genauso lang (auf schwächeren Geräten länger). Der Bildschirm bleibt dabei an – lass SOG Cut offen.</p>
-    <details class="note"><summary>Technik</summary>${engine === 'precise' ? `H.264 ${plan.vcfg.codec} · ${Math.round(plan.vcfg.bitrate / 1e6)} Mbit/s${plan.acfg ? ' · ' + (plan.acfg.codec === 'opus' ? 'Opus' : 'AAC') + ' ' + Math.round(plan.acfg.bitrate / 1000) + ' kbit/s' : ''} · ${plan.amode === 'offline' ? 'Ton vorab gemischt' : plan.amode === 'live' ? 'Ton live aufgenommen' : 'ohne Ton'} · WebCodecs` : 'MediaRecorder'}</details>
+    <p class="note">${engine === 'precise' && plan.turbo ? `<b style="color:var(--ok)">⚡ Turbo-Export</b> · Bilder werden direkt aus deinen Dateien dekodiert – meist deutlich schneller als Echtzeit, Bild für Bild exakt, Ton synchron.` : engine === 'precise' ? `<b style="color:var(--ok)">Beste Qualität</b> · MP4 · gleichmäßige ${EXo.fps} fps · Ton exakt synchron.` : engine === 'rt' ? '<b>Standard-Qualität</b> · ' + (rtMime().includes('mp4') ? 'MP4' : 'WebM') + '. Für beste Qualität Chrome/Edge am PC oder Safari ab iPadOS 26.' : 'Dieser Browser kann nicht exportieren – nimm Safari, Chrome oder Edge.'}
+    Video ${fmtShort(D)} lang${plan && plan.turbo ? '' : ', Export dauert etwa genauso lang'}. Der Bildschirm bleibt dabei an – lass SOG Cut offen.</p>
+    <details class="note"><summary>Technik</summary>${engine === 'precise' ? `${plan.turbo ? 'Turbo (WebCodecs-Dekoder) · ' : ''}H.264 ${plan.vcfg.codec} · ${Math.round(plan.vcfg.bitrate / 1e6)} Mbit/s${plan.acfg ? ' · ' + (plan.acfg.codec === 'opus' ? 'Opus' : 'AAC') + ' ' + Math.round(plan.acfg.bitrate / 1000) + ' kbit/s' : ''} · ${plan.amode === 'offline' ? 'Ton vorab gemischt' : plan.amode === 'live' ? 'Ton live aufgenommen' : 'ohne Ton'} · WebCodecs` : 'MediaRecorder'}</details>
     <button class="btn red" id="xs" ${engine ? '' : 'disabled'} style="width:100%;min-height:52px;font-size:16px">${svg('exp')} Export starten</button>
     <button class="btn ghost" id="xthumb" style="width:100%;margin-top:8px">Thumbnail (JPG) vom aktuellen Bild</button>
     <div id="xp" hidden><div class="bar"><i id="xbar"></i></div><div class="note mono" id="xlab">0 %</div><button class="btn ghost" id="xc">Abbrechen</button></div><div id="res"></div>`, r => {
     chipPick(r, 'xr', v => { EXo.res = v; SET.res = v; saveSet(); openExport(); });
     chipPick(r, 'xf', v => { EXo.fps = +v; SET.fps = +v; saveSet(); openExport(); });
     chipPick(r, 'xt', v => { EXo.rate = +v; });
+    chipPick(r, 'xq', v => { SET.q = v; saveSet(); openExport(); });
     r.querySelector('#xs').onclick = () => startExport(plan, engine);
     r.querySelector('#xc').onclick = cancelExport;
     r.querySelector('#xthumb').onclick = exportThumb;
@@ -1041,10 +1075,44 @@ async function startExport(plan, engine) {
   } catch (e) { console.error(e); failExport('Export konnte nicht starten: ' + (e.message || e)); return; }
   if (!EX || EX.cancel) return;
   EXR = engine === 'precise' && plan.amode !== 'live' ? EXo.rate : 1; EX.maxRate = EXR;
+  EX.plan = plan;
+  if (engine === 'precise' && plan.turbo) { EX.turbo = true; for (const el of allEls()) el.pause(); EX.t0 = performance.now(); return runTurbo(); }
   t = 0; dirty = true; syncMedia(); await sleep(600); if (!EX || EX.cancel) return;
   if (EX.rec) EX.rec.start(1000);
   if (EX.amode === 'live') { EX.asamples = 0; EX.cap = true; }
   EX.t0 = performance.now(); setPlay(true);
+}
+let FOVR = null; // Bild-Overrides aus dem Dekoder (Turbo)
+async function runTurbo() {
+  const readers = new Map(), x = EX, N = x.N, fps = x.fps, tm = { dec: 0, draw: 0, frame: 0, wait: 0 }; let q0;
+  const getR = async (key, s) => { if (!readers.has(key)) { const inf = await SOGDemux.info(s.file, s.id); readers.set(key, { r: new SOGDemux.FrameReader(s.file, inf), rot: inf.rot }); } return readers.get(key); };
+  try {
+    for (let k = 0; k < N; k++) {
+      if (!EX || EX !== x || x.cancel) return;
+      if (x.err) throw x.err;
+      const tt = Math.min(Math.max(0, D - 1e-4), k / fps); t = tt;
+      FOVR = new Map(); q0 = performance.now();
+      for (const L of activeLayers(tt)) {
+        if (L.s.kind !== 'video') continue;
+        const R2 = await getR(L.kind === 'clips' ? 'c:' + L.s.id : 'o:' + L.c.id, L.s);
+        const st = L.kind === 'clips' ? L.c.in + (tt - L.c._s) * L.c.speed : L.c.in + (tt - L.c.start);
+        const f = await R2.r.frameAt(st); if (f) FOVR.set(L.c.id, { f, rot: R2.rot });
+      }
+      let q1 = performance.now(); tm.dec += q1 - q0;
+      const direct = !needs2D(tt); draw(direct); let q2 = performance.now(); tm.draw += q2 - q1; if (direct) tm.direct = (tm.direct || 0) + 1;
+      const vf = new VideoFrame(direct ? gc : cv, { timestamp: Math.round(k * 1e6 / fps), duration: Math.round(1e6 / fps) });
+      x.venc.encode(vf, { keyFrame: k % (fps * 2) === 0 }); vf.close(); x.next = k + 1; let q3 = performance.now(); tm.frame += q3 - q2;
+      while (x.venc.encodeQueueSize > 4) await sleep(2); tm.wait += performance.now() - q3;
+      if (k % 4 === 0) { const p = k / N, el = (performance.now() - x.t0) / 1000, eta = p > 0.02 ? el / p - el : 0; const b = $('#xbar'); if (b) b.style.width = (p * 100).toFixed(1) + '%'; const l = $('#xlab'); if (l) l.textContent = `⚡ ${Math.round(p * 100)} % · ${x.W}×${x.H} · ${(k / Math.max(0.1, el) / fps).toFixed(1).replace('.', ',')}× Echtzeit · noch ca. ${fmtShort(eta)}`; $('#tc').innerHTML = '<b>' + fmt(tt) + '</b> / ' + fmt(D); await sleep(0); }
+    }
+  } catch (e) {
+    console.error(e); readers.forEach(R2 => R2.r.close()); FOVR = null;
+    if (EX === x && x.next < fps * 2) { const plan = { ...x.plan, turbo: false }; resetExport(); toast('Turbo hier nicht möglich – nutze den Standard-Export', 4000); return startExport(plan, 'precise'); }
+    return failExport('Turbo-Export fehlgeschlagen: ' + (e.message || e) + ' – in den Einstellungen „Echtzeit“ wählen');
+  }
+  readers.forEach(R2 => R2.r.close()); FOVR = null;
+  console.info('Turbo-Zeiten (ms):', JSON.stringify(Object.fromEntries(Object.entries(tm).map(([k, v]) => [k, Math.round(v)]))), 'Frames', N);
+  if (EX === x && !x.cancel) await exEnd();
 }
 async function setupPrecise(plan) {
   const mux = new MP4Mux({ video: { width: EX.W, height: EX.H, timescale: 90000 }, audio: plan.acfg ? { codec: plan.acfg.codec === 'opus' ? 'opus' : 'aac', sampleRate: plan.acfg.sampleRate, channels: 2 } : null });
@@ -1156,7 +1224,7 @@ function resetExport() {
   const xp = sheet.querySelector('#xp'), xs = sheet.querySelector('#xs'); if (xp) xp.hidden = true; if (xs) xs.hidden = false;
   sheet.querySelectorAll('.chips').forEach(c => c.style.pointerEvents = '');
 }
-function cancelExport() { if (!EX) return; EX.cancel = true; playing = false; syncMedia(); if (EX.rec && EX.rec.state !== 'inactive') EX.rec.stop(); else resetExport(); toast('Export abgebrochen'); }
+function cancelExport() { if (!EX) return; EX.cancel = true; playing = false; syncMedia(); FOVR = null; if (EX.rec && EX.rec.state !== 'inactive') EX.rec.stop(); else resetExport(); toast('Export abgebrochen'); }
 function failExport(msg) { resetExport(); toast(msg, 6000); }
 let lastResultURL = null;
 function finishExport(blob, ext, x) {
@@ -1429,7 +1497,7 @@ $('#instBtn').onclick = async () => { if (!deferredInstall) return; deferredInst
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* ================= API for agent.js ================= */
-window.SOG = { $, esc, uid, clamp, fmt, fmtShort, fmtMB, sleep, isIOS, toast, busy, svg, I, SRC, dbPut, dbGet, dbDel, dbAll, dbMeta, importFiles, ensureSource, makeSource,
+window.SOG = { get gl() { return gl; }, $, esc, uid, clamp, fmt, fmtShort, fmtMB, sleep, isIOS, toast, busy, svg, I, SRC, dbPut, dbGet, dbDel, dbAll, dbMeta, importFiles, ensureSource, makeSource,
   newProject, newClip, openProject, ensureAC, audioInfo, saveBlob, modal, closeModal, go, renderPage, get P() { return P; } };
 
 /* ================= BOOT ================= */
